@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>BacnetBrowser</AssemblyName>
+    <RootNamespace>BacnetBrowser.Desktop</RootNamespace>
+    <Product>BACnet Browser</Product>
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../BacnetBrowser.Core/BacnetBrowser.Core.csproj" />
+  </ItemGroup>
+</Project>

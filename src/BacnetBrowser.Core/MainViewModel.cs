@@ -1,0 +1,293 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.IO.BACnet;
+using System.Runtime.CompilerServices;
+
+namespace BacnetBrowser.Core;
+
+public abstract class Observable : INotifyPropertyChanged
+{
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    protected void Set<T>(ref T field, T value, [CallerMemberName] string? name = null)
+    {
+        if (EqualityComparer<T>.Default.Equals(field, value)) return;
+        field = value;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+    }
+}
+
+public enum NodeKind { Network, Device, Object }
+
+/// <summary>One item in the left-hand tree.</summary>
+public sealed class TreeNode(NodeKind kind, string label, string badge, long sortKey) : Observable
+{
+    private readonly string _label = label;
+    private string _title = label;
+    private bool _isExpanded;
+
+    public NodeKind Kind { get; } = kind;
+    public string Badge { get; } = badge;
+    public long SortKey { get; } = sortKey;
+    public string Title { get => _title; private set => Set(ref _title, value); }
+    public bool IsExpanded { get => _isExpanded; set => Set(ref _isExpanded, value); }
+    public ObservableCollection<TreeNode> Children { get; } = [];
+
+    public DeviceInfo? Device { get; set; }
+    public BacnetObjectId ObjectId { get; init; }
+
+    /// <summary>Shows a detail, normally the object's name, after the label.</summary>
+    public void SetDetail(string detail) => Title = $"{_label} {detail}";
+}
+
+/// <summary>
+/// State and actions behind the main window. Has no reference to the UI toolkit. Create it and call it
+/// on the UI thread; <paramref name="post"/> is how it gets back there from network threads.
+/// </summary>
+public sealed class MainViewModel(BrowserSettings settings, PropertyNames names, Action<Action> post) : Observable, IDisposable
+{
+    private readonly SemaphoreSlim _nameReads = new(8);
+    private BacnetSession? _session;
+    private CancellationTokenSource _sessionCts = new();
+    private CancellationTokenSource _propertiesCts = new();
+    private TreeNode? _shown;
+    private string _connection = "Not connected", _selection = "", _status = "", _header = "";
+    private PropertyRow? _selectedRow;
+
+    public BrowserSettings Settings { get; private set; } = settings;
+    public ObservableCollection<TreeNode> Networks { get; } = [];
+    public ObservableCollection<PropertyRow> Properties { get; } = [];
+    public PropertyRow? SelectedRow { get => _selectedRow; set => Set(ref _selectedRow, value); }
+
+    public string Connection { get => _connection; private set => Set(ref _connection, value); }
+    public string Selection { get => _selection; private set => Set(ref _selection, value); }
+    public string Status { get => _status; private set => Set(ref _status, value); }
+    public string Header { get => _header; private set => Set(ref _header, value); }
+
+    public void Notify(string message) => Status = message;
+
+    // ---- connection and discovery ----
+
+    /// <summary>Starts, or restarts, the BACnet session with the current settings and clears the tree.</summary>
+    public bool Connect()
+    {
+        Disconnect();
+        var session = new BacnetSession(Settings, names);
+        session.DeviceFound += d => post(() => { if (_session == session) AddDevice(d); });
+        session.NetworkFound += n => post(() => { if (_session == session) NetworkNode(n); });
+        try
+        {
+            session.Start();
+        }
+        catch (Exception e)
+        {
+            session.Dispose();
+            Connection = "Not connected";
+            Status = e.Message;
+            return false;
+        }
+        _session = session;
+        Connection = session.Description;
+        Status = names.Summary;
+        return true;
+    }
+
+    private void Disconnect()
+    {
+        _sessionCts.Cancel();
+        _sessionCts = new CancellationTokenSource();
+        _propertiesCts.Cancel();
+        _session?.Dispose();
+        _session = null;
+        _shown = null;
+        Networks.Clear();
+        Properties.Clear();
+        Header = Selection = "";
+    }
+
+    public bool ApplySettings(BrowserSettings settings)
+    {
+        Settings = settings;
+        return Connect();
+    }
+
+    /// <summary>Sends Who-Is for every device, or for a single device instance.</summary>
+    public async Task DiscoverAsync(uint? instance = null)
+    {
+        if (_session is null && !Connect()) return;
+        var session = _session!;
+        var ct = _sessionCts.Token;
+        try
+        {
+            session.Discover(instance, instance);
+            Status = instance is null ? "Who-Is sent" : $"Who-Is sent for device {instance}";
+            // Long enough for a reply to come back through a BBMD and a router.
+            await Task.Delay(3000, ct);
+            var devices = Networks.SelectMany(n => n.Children).ToList();
+            if (instance is { } wanted)
+                Status = devices.Any(d => d.Device!.Instance == wanted) ? $"Device {wanted} found" : $"Device {wanted} did not answer";
+            else if (devices.Count > 0)
+                Status = $"{devices.Count} device{(devices.Count == 1 ? "" : "s")} found";
+            else
+                Status = Settings.UseForeignDevice
+                    ? $"No devices answered. Check that the BBMD at {Settings.ForeignDevice} accepts foreign devices."
+                    : "No devices answered. Check the interface in Settings.";
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception e) { Status = e.Message; }
+    }
+
+    private TreeNode NetworkNode(ushort network)
+    {
+        if (Networks.FirstOrDefault(n => n.SortKey == network) is { } existing) return existing;
+        var node = new TreeNode(NodeKind.Network, network == 0 ? "Local Network" : $"Network {network}", "NET", network) { IsExpanded = true };
+        Insert(Networks, node);
+        return node;
+    }
+
+    private void AddDevice(DeviceInfo device)
+    {
+        var parent = NetworkNode(device.Network);
+        // Two devices wrongly sharing an instance number are both shown, because finding them matters.
+        var address = device.Address.FullHashString();
+        if (parent.Children.Any(d => d.SortKey == device.Instance && d.Device!.Address.FullHashString() == address)) return;
+        var node = new TreeNode(NodeKind.Device, $"Device {device.Instance}", "DEV", device.Instance) { Device = device, ObjectId = device.ObjectId };
+        Insert(parent.Children, node);
+        _ = ReadDeviceNameAsync(node, _session!, _sessionCts.Token);
+    }
+
+    private async Task ReadDeviceNameAsync(TreeNode node, BacnetSession session, CancellationToken ct)
+    {
+        try
+        {
+            await _nameReads.WaitAsync(ct);
+            try { await session.ReadDetailsAsync(node.Device!, [node.ObjectId], (_, text) => post(() => node.SetDetail(text)), ct); }
+            finally { _nameReads.Release(); }
+        }
+        catch (Exception) { /* the device still appears, just without a name */ }
+    }
+
+    private static void Insert(ObservableCollection<TreeNode> list, TreeNode node)
+    {
+        var i = 0;
+        while (i < list.Count && list[i].SortKey <= node.SortKey) i++;
+        list.Insert(i, node);
+    }
+
+    // ---- drilling down ----
+
+    /// <summary>What a double-click does: a device lists its objects, an object shows its properties.</summary>
+    public Task OpenAsync(TreeNode node, bool reload = false) => node.Kind switch
+    {
+        NodeKind.Device when reload || node.Children.Count == 0 => LoadObjectsAsync(node),
+        NodeKind.Object => LoadPropertiesAsync(node),
+        _ => Task.CompletedTask,
+    };
+
+    private async Task LoadObjectsAsync(TreeNode node)
+    {
+        if (_session is not { } session) return;
+        var ct = _sessionCts.Token;
+        var device = node.Device!;
+        Status = $"Reading objects of device {device.Instance}...";
+        try
+        {
+            var objects = await session.ReadObjectListAsync(device,
+                new Progress<string>(text => { if (!ct.IsCancellationRequested && Status.StartsWith("Reading object", StringComparison.Ordinal)) Status = text; }), ct);
+            ct.ThrowIfCancellationRequested();
+            node.Children.Clear();
+            var byId = new Dictionary<BacnetObjectId, TreeNode>();
+            foreach (var id in objects)
+            {
+                var child = new TreeNode(NodeKind.Object, ValueText.ObjectName(id), Badge(id.type), 0) { Device = device, ObjectId = id };
+                byId[id] = child;
+                node.Children.Add(child);
+            }
+            node.IsExpanded = true;
+            var summary = $"Device {device.Instance}: {objects.Count} objects";
+            Status = summary;
+            if (!Settings.AddTreeDetails) return;
+
+            Status = $"{summary}, reading names...";
+            await session.ReadDetailsAsync(device, objects, (id, text) => post(() =>
+            {
+                if (byId.TryGetValue(id, out var child)) child.SetDetail(text);
+            }), ct);
+            if (Status.StartsWith(summary, StringComparison.Ordinal)) Status = summary;
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception e) when (!ct.IsCancellationRequested) { Status = $"Device {device.Instance}: {e.Message}"; }
+        catch (Exception) { /* the session was closed underneath us */ }
+    }
+
+    private async Task LoadPropertiesAsync(TreeNode node)
+    {
+        if (_session is not { } session) return;
+        _propertiesCts.Cancel();
+        _propertiesCts = new CancellationTokenSource();
+        var ct = _propertiesCts.Token;
+        var keep = _shown == node ? SelectedRow?.Id : null;
+        var (device, id) = (node.Device!, node.ObjectId);
+
+        if (_shown != node) Properties.Clear();
+        _shown = node;
+        Header = $"Device {device.Instance}  /  {node.Title}";
+        Selection = $"[{device.Instance}][{(uint)id.type},{id.instance}]";
+        Status = "Reading properties...";
+        try
+        {
+            var rows = await session.ReadPropertiesAsync(device, id, ct);
+            ct.ThrowIfCancellationRequested();
+            Properties.Clear();
+            foreach (var row in rows) Properties.Add(row);
+            SelectedRow = rows.FirstOrDefault(r => r.Id == keep);
+            Status = $"{rows.Count} properties read at {DateTime.Now:HH:mm:ss}";
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            // Old values must not be left looking current.
+            Properties.Clear();
+            Status = e.Message;
+        }
+        catch (Exception) { /* the session was closed underneath us */ }
+    }
+
+    public Task RefreshPropertiesAsync() => _shown is { } node ? LoadPropertiesAsync(node) : Task.CompletedTask;
+
+    // ---- writing ----
+
+    /// <summary>The object whose properties are on screen, captured when the Write window opens.</summary>
+    public WriteTarget? CreateWriteTarget(PropertyRow row) =>
+        _shown is { } node && _session is { } session ? new WriteTarget(session, node.Device!, node.ObjectId, row, Properties.Any(p => p.Id == 87)) : null;
+
+    private static string Badge(BacnetObjectTypes type)
+    {
+        if (!Enum.IsDefined(type)) return "?";
+        if (type == BacnetObjectTypes.OBJECT_DEVICE) return "DEV";
+        var words = ValueText.ObjectTypeName(type).Split(' ');
+        return words.Length == 1 ? words[0][..Math.Min(3, words[0].Length)].ToUpperInvariant() : string.Concat(words.Take(3).Select(w => w[0]));
+    }
+
+    public void Dispose() => Disconnect();
+}
+
+/// <summary>A property about to be written. It stays fixed on its object even if the main window moves on.</summary>
+public sealed class WriteTarget(BacnetSession session, DeviceInfo device, BacnetObjectId id, PropertyRow row, bool commandable)
+{
+    public PropertyRow Row { get; } = row;
+    public string Title { get; } = $"[{device.Instance}][{(uint)id.type},{id.instance}]  {ValueText.ObjectName(id)}";
+
+    /// <summary>Priority 8, manual operator, for objects with a priority array. Others ignore priority.</summary>
+    public byte? DefaultPriority => commandable && Row.Id == 85 ? (byte)8 : null;
+
+    public BacnetApplicationTags SuggestedTag =>
+        Row.Raw.Count > 0 && ValueText.WritableTags.Contains(Row.Raw[0].Tag) ? Row.Raw[0].Tag : BacnetApplicationTags.BACNET_APPLICATION_TAG_REAL;
+
+    public string SuggestedText => Row.Raw.Count == 1 && !Row.IsError ? ValueText.EditText(Row.Raw[0]) : "";
+
+    /// <exception cref="FormatException">The text does not suit the data type.</exception>
+    /// <exception cref="BacnetRequestException">The device refused the write or did not answer.</exception>
+    public Task WriteAsync(BacnetApplicationTags tag, string text, byte? priority, uint? index) =>
+        session.WriteAsync(device, id, Row.Id, ValueText.Parse(tag, text), priority, index);
+}

@@ -1,0 +1,95 @@
+# BACnet Browser
+
+A rewrite of the original C++ Builder tool in C# on .NET 10, with Avalonia for the user interface.
+It is meant to run on Windows, macOS and Linux from the same code.
+
+## Run it
+
+1. Install the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0).
+2. In this folder, run:
+
+   ```
+   dotnet run --project src/BacnetBrowser.App
+   ```
+
+The first run downloads the packages, so it needs internet access. You can also open
+`BacnetBrowser.slnx` in Visual Studio 2026 or Rider and start `BacnetBrowser.App`.
+
+To make a single Windows file that needs nothing installed:
+
+```
+dotnet publish src/BacnetBrowser.App -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish/win-x64
+```
+
+Use `osx-arm64` or `linux-x64` in place of `win-x64` for the other systems.
+
+## Use it
+
+| Action | How |
+|---|---|
+| Discover devices | File > Send 'Who-Is', or Ctrl+W |
+| Find one device by instance | File > Find Device, or Ctrl+F |
+| List a device's objects | Double-click the device |
+| Show an object's properties | Double-click the object |
+| Read the properties again | F5 |
+| Write a property | Double-click its row |
+| Read an object list again | Right-click the device > Read again |
+
+The first start opens Settings so that you can pick the network adapter before anything is sent.
+
+## Connection modes
+
+- **Normal broadcast** (Foreign device empty): Port, normally 47808, is used for broadcast, unicast
+  and listening. If another program has the port to itself, the status bar says so.
+- **Foreign device** (Foreign device filled in): set Port to 0 so that any free local port is used.
+  This lets it share a PC with a BBMD or a management station. A background timer re-registers with
+  the BBMD at half the TTL.
+
+The BACnet library does not pass on a BBMD's refusal, so a rejected registration looks the same as
+no devices answering.
+
+## Property names
+
+Descriptions for vendor-specific properties come from `property-names.txt`, read at start-up.
+File > Open Property Names File opens it. Each line is `number = description`, and headings limit
+which devices the lines below apply to:
+
+```
+[All]
+111 = state flags
+
+[Object Analog Input]
+5000 = Sensor type
+
+[Vendor 999]
+5001 = Commissioning status
+
+[Vendor 999, Object 130]
+5001 = Controller mode
+```
+
+The most specific match wins, then the standard name. Lines that cannot be read are reported in the
+status bar and the rest still apply. To share one file between engineers, start the program with
+`--properties <file>`.
+
+On devices that support neither ReadPropertyMultiple nor the property-list property, the numbers
+listed for that vendor are also tried when an object is read.
+
+## Layout
+
+| Folder | Contents |
+|---|---|
+| `src/BacnetBrowser.Core` | BACnet engine, value formatting and window logic. No reference to Avalonia |
+| `src/BacnetBrowser.App` | Avalonia windows only |
+| `tools/BacnetBrowser.Cli` | The same engine from the command line. Run it with no arguments for help |
+
+`BacnetSession` works with any `IBacnetTransport`. BACnet/SC would be a new transport beside
+`BrowserIpTransport`, plus its own discovery path where the BBMD calls are now.
+
+## Not carried over yet
+
+Export, Run Server, Load and Test Sequencer.
+
+## Licences
+
+Avalonia and the ela-compil BACnet library are both MIT licensed.

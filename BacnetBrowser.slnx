@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="src/BacnetBrowser.App/BacnetBrowser.App.csproj" />
+  <Project Path="src/BacnetBrowser.Core/BacnetBrowser.Core.csproj" />
+  <Project Path="tools/BacnetBrowser.Cli/BacnetBrowser.Cli.csproj" />
+</Solution>
