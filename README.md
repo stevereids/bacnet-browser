@@ -120,10 +120,6 @@ checks that it opens on Windows, and publishes a release with that version numbe
 `BacnetSession` works with any `IBacnetTransport`. BACnet/SC would be a new transport beside
 `BrowserIpTransport`, plus its own discovery path where the BBMD calls are now.
 
-## Not carried over yet
-
-Run Server and Load.
-
 ## Licence
 
 BACnet Browser is released under the [MIT licence](LICENSE), copyright 2026 Steve Reid.
