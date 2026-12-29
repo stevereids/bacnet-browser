@@ -102,6 +102,7 @@ checks that it opens on Windows, and publishes a release with that version numbe
 
 Export, Run Server, Load and Test Sequencer.
 
-## Licences
+## Licence
 
+BACnet Browser is released under the [MIT licence](LICENSE), copyright 2026 Steve Reid.
 Avalonia and the ela-compil BACnet library are both MIT licensed.
