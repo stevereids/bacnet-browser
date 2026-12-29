@@ -6,13 +6,15 @@ namespace BacnetBrowser.Core;
 /// <summary>
 /// Property descriptions from a text file that anyone can extend, on top of the standard names.
 /// Different manufacturers use the same proprietary numbers for different things, so entries can be
-/// limited to one vendor, one object type, or both.
+/// limited to one vendor, one object type, or both. Anything the file leaves out falls back to the
+/// vendor names built into the program.
 /// </summary>
 public sealed class PropertyNames
 {
     private readonly Dictionary<(uint Vendor, uint ObjectType, uint Property), string> _names = [];
     private readonly List<string> _problems = [];
     private const uint Any = uint.MaxValue;
+    private static readonly Lazy<PropertyNames> BuiltIn = new(LoadBuiltIn);
 
     public int Count => _names.Count;
 
@@ -27,18 +29,22 @@ public sealed class PropertyNames
     public static string DefaultPath => Path.Combine(Path.GetDirectoryName(BrowserSettings.DefaultPath)!, "property-names.txt");
 
     /// <summary>The most specific description that applies, or the standard name.</summary>
-    public string Describe(uint vendor, BacnetObjectTypes objectType, uint property)
+    public string Describe(uint vendor, BacnetObjectTypes objectType, uint property) =>
+        Find(vendor, objectType, property)
+        ?? BuiltIn.Value.Find(vendor, objectType, property)
+        ?? ValueText.PropertyName(property);
+
+    private string? Find(uint vendor, BacnetObjectTypes objectType, uint property)
     {
         var type = (uint)objectType;
         return _names.GetValueOrDefault((vendor, type, property))
             ?? _names.GetValueOrDefault((vendor, Any, property))
             ?? _names.GetValueOrDefault((Any, type, property))
-            ?? _names.GetValueOrDefault((Any, Any, property))
-            ?? ValueText.PropertyName(property);
+            ?? _names.GetValueOrDefault((Any, Any, property));
     }
 
-    /// <summary>Property numbers the file lists for this vendor and object type.</summary>
-    public IEnumerable<uint> KnownFor(uint vendor, BacnetObjectTypes objectType) => _names.Keys
+    /// <summary>Property numbers with a name for this vendor and object type.</summary>
+    public IEnumerable<uint> KnownFor(uint vendor, BacnetObjectTypes objectType) => _names.Keys.Concat(BuiltIn.Value._names.Keys)
         .Where(k => (k.Vendor == vendor || k.Vendor == Any) && (k.ObjectType == (uint)objectType || k.ObjectType == Any))
         .Select(k => k.Property).Distinct().Order();
 
@@ -55,6 +61,13 @@ public sealed class PropertyNames
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return new(); }
         return Load(DefaultPath);
+    }
+
+    private static PropertyNames LoadBuiltIn()
+    {
+        using var stream = typeof(PropertyNames).Assembly.GetManifestResourceStream("VendorPropertyNames.txt")!;
+        using var reader = new StreamReader(stream);
+        return Parse(reader.ReadToEnd().ReplaceLineEndings("\n").Split('\n'));
     }
 
     public static PropertyNames Load(string path)

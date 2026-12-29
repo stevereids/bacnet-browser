@@ -1,0 +1,9 @@
+# Vendor-specific property names built into BACnet Browser.
+# Same format as the user's property-names.txt, which takes priority over this file.
+
+# Siemens, from a SiB-X export of a Desigo controller
+[Vendor 7]
+3098 = network number
+5118 = ISA function sets
+5119 = ISA current version
+6100 = current priority
