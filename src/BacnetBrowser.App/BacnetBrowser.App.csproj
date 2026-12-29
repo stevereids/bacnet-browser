@@ -4,8 +4,12 @@
     <AssemblyName>BacnetBrowser</AssemblyName>
     <RootNamespace>BacnetBrowser.Desktop</RootNamespace>
     <Product>BACnet Browser</Product>
+    <ApplicationIcon>Assets/BacnetBrowser.ico</ApplicationIcon>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
   </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Assets/BacnetBrowser.ico" LogicalName="BacnetBrowser.ico" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="12.2.2" />
     <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />

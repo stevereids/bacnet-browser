@@ -1,5 +1,7 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
 
 namespace BacnetBrowser.Desktop;
@@ -24,6 +26,8 @@ public sealed class App : Application
     {
         Name = "BACnet Browser";
         Styles.Add(new FluentTheme { DensityStyle = DensityStyle.Compact });
+        Styles.Add(new Style(x => x.Is<Window>()) { Setters = { new Setter(Window.IconProperty, Look.Icon()) } });
+        Resources = Look.Resources();
     }
 
     public override void OnFrameworkInitializationCompleted()

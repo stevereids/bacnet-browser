@@ -37,7 +37,7 @@ public abstract class FormWindow : Window
     }
 
     protected void Note(string text) =>
-        _fields.Children.Add(new TextBlock { Text = text, Opacity = 0.7, FontSize = 12, TextWrapping = TextWrapping.Wrap });
+        _fields.Children.Add(new TextBlock { Text = text, Opacity = 0.7, FontSize = Look.SmallFontSize, TextWrapping = TextWrapping.Wrap });
 
     protected void Finish(Button action, bool canCancel = true)
     {

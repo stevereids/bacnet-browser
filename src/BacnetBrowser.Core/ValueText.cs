@@ -50,6 +50,7 @@ public static class ValueText
                 return "{" + string.Join(",", Enumerable.Range(0, bits.bits_used)
                     .Select(i => bits.GetBit((byte)i) ? "true" : "false")) + "}";
             case BacnetError e: return ErrorText(e.error_class, e.error_code);
+            case BacnetGenericTime stamp: return TimeStamp(stamp);
             case DateTime t:
                 return v.Tag switch
                 {
@@ -70,6 +71,16 @@ public static class ValueText
         return Convert.ToString(v.Value, Inv) ?? "";
     }
 
+    private static string TimeStamp(BacnetGenericTime stamp) => stamp switch
+    {
+        { Tag: BacnetTimestampTags.TIME_STAMP_SEQUENCE } => $"sequence {stamp.Sequence}",
+        { PartialTime: { } partial } => partial.ToString()!,
+        { Tag: BacnetTimestampTags.TIME_STAMP_TIME } => stamp.Time.ToString("HH:mm:ss.ff", Inv),
+        _ => stamp.Time.Year <= 1 ? "unspecified" : stamp.Time.ToString("yyyy-MM-dd HH:mm:ss", Inv),
+    };
+
+    private static string? Pick(uint value, params string[] names) => value < names.Length ? names[value] : null;
+
     private static string? EnumName(BacnetObjectTypes objectType, uint propertyId, uint value)
     {
         switch ((BacnetPropertyIds)propertyId)
@@ -86,6 +97,13 @@ public static class ValueText
             case BacnetPropertyIds.PROP_NOTIFY_TYPE: return Name<BacnetNotifyTypes>(value, "NOTIFY_");
             case BacnetPropertyIds.PROP_NODE_TYPE: return Name<BacnetNodeTypes>(value, "NT_");
             case BacnetPropertyIds.PROP_PROGRAM_STATE: return Name<BacnetProgramState>(value, "PROGRAM_STATE_");
+            case BacnetPropertyIds.PROP_LAST_RESTART_REASON: return Name<BacnetRestartReason>(value, "");
+            case BacnetPropertyIds.PROP_ACTION: return Pick(value, "direct", "reverse");
+            case BacnetPropertyIds.PROP_FILE_ACCESS_METHOD: return Pick(value, "record-access", "stream-access");
+            case BacnetPropertyIds.PROP_LOGGING_TYPE: return Pick(value, "polled", "cov", "triggered");
+            case BacnetPropertyIds.PROP_REASON_FOR_HALT: return Pick(value, "normal", "load-failed", "internal", "program", "other");
+            case BacnetPropertyIds.PROP_BACKUP_AND_RESTORE_STATE:
+                return Pick(value, "idle", "preparing-for-backup", "preparing-for-restore", "performing-a-backup", "performing-a-restore", "backup-failure", "restore-failure");
             case BacnetPropertyIds.PROP_PRESENT_VALUE:
             case BacnetPropertyIds.PROP_RELINQUISH_DEFAULT:
             case BacnetPropertyIds.PROP_PRIORITY_ARRAY:

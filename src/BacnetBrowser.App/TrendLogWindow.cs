@@ -1,12 +1,9 @@
 using System.Text;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
-using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
-using Avalonia.Styling;
 using BacnetBrowser.Core;
 
 namespace BacnetBrowser.Desktop;
@@ -90,52 +87,16 @@ public sealed class TrendLogWindow : Window
         catch (Exception e) { _status.Text = $"Export failed. {e.Message}"; }
     }
 
-    private static Control BuildGrid(TrendLogData data)
+    private static TableView BuildGrid(TrendLogData data)
     {
-        var columns = string.Join(',', new[] { "70", "190" }.Concat(data.Columns.Select(_ => "170")).Append("260"));
-        var width = 70 + 190 + 170 * data.Columns.Count + 260;
-
-        var header = Row(columns, ["Record", "Timestamp", .. data.Columns, "Status"], FontWeight.SemiBold);
-        DockPanel.SetDock(header, Dock.Top);
-        var list = new ListBox
-        {
-            ItemsSource = data.Records,
-            ItemTemplate = new FuncDataTemplate<TrendRecord>((r, _) =>
-                r is null ? new Panel() : Row(columns, [r.Number.ToString(), r.Timestamp, .. r.Values, r.Status], FontWeight.Normal)),
-        };
-        list.Styles.Add(new Style(x => x.OfType<ListBoxItem>())
-        {
-            Setters =
-            {
-                new Setter(TemplatedControl.PaddingProperty, new Thickness(0)),
-                new Setter(ContentControl.HorizontalContentAlignmentProperty, HorizontalAlignment.Left),
-            },
-        });
-        // Scrolls sideways as a whole so that the headings stay over their columns.
-        return new ScrollViewer
-        {
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            Content = new DockPanel { MinWidth = width, Children = { header, list } },
-        };
-    }
-
-    private static Grid Row(string columns, IReadOnlyList<string> cells, FontWeight weight)
-    {
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions(columns) };
-        for (var i = 0; i < cells.Count; i++)
-        {
-            var cell = new Border
-            {
-                BorderBrush = Brushes.Gray,
-                BorderThickness = new Thickness(0, 0, 0.5, 0.5),
-                Padding = new Thickness(8, 4),
-                Child = new TextBlock { Text = cells[i], FontWeight = weight, TextTrimming = TextTrimming.CharacterEllipsis },
-            };
-            if (weight != FontWeight.Normal) ToolTip.SetTip(cell, cells[i]);
-            Grid.SetColumn(cell, i);
-            grid.Children.Add(cell);
-        }
-        return grid;
+        var table = Look.Table(
+        [
+            Look.Column<TrendRecord>("Record", new GridLength(70), r => r.Number.ToString()),
+            Look.Column<TrendRecord>("Timestamp", new GridLength(170), r => r.Timestamp),
+            .. data.Columns.Select((name, i) => Look.Column<TrendRecord>(name, new GridLength(150), r => r.Values[i])),
+            Look.Column<TrendRecord>("Status", new GridLength(240), r => r.Status),
+        ]);
+        table.ItemsSource = data.Records;
+        return table;
     }
 }

@@ -17,11 +17,11 @@ namespace BacnetBrowser.Desktop;
 /// <summary>Tree on the left, properties on the right, status along the bottom.</summary>
 public sealed class MainWindow : Window
 {
-    private const string PropertyColumns = "60,190,*";
-
     private readonly MainViewModel _vm;
     private readonly string _namesPath;
     private readonly TreeView _tree;
+    private readonly WindowLayout _layout = WindowLayout.Load();
+    private readonly Grid _body;
 
     public MainWindow(string? propertyNamesPath = null)
     {
@@ -30,25 +30,32 @@ public sealed class MainWindow : Window
         _vm = new MainViewModel(BrowserSettings.Load(), names, action => Dispatcher.UIThread.Post(action));
 
         Title = "BACnet Browser";
-        Width = 1100;
-        Height = 680;
         MinWidth = 600;
         MinHeight = 360;
         DataContext = _vm;
 
         _tree = BuildTree();
-        var body = new Grid { ColumnDefinitions = new ColumnDefinitions("330,5,*") };
+        _body = new Grid
+        {
+            ColumnDefinitions =
+            {
+                new ColumnDefinition(_layout.TreeWidth, GridUnitType.Pixel) { MinWidth = 150 },
+                new ColumnDefinition(5, GridUnitType.Pixel),
+                new ColumnDefinition(1, GridUnitType.Star) { MinWidth = 250 },
+            },
+        };
         var splitter = new GridSplitter { ResizeDirection = GridResizeDirection.Columns };
         var properties = BuildProperties();
         Grid.SetColumn(splitter, 1);
         Grid.SetColumn(properties, 2);
-        body.Children.AddRange([_tree, splitter, properties]);
+        _body.Children.AddRange([_tree, splitter, properties]);
 
         var menu = BuildMenu();
         var status = BuildStatusBar();
         DockPanel.SetDock(menu, Dock.Top);
         DockPanel.SetDock(status, Dock.Bottom);
-        Content = new DockPanel { Children = { menu, status, body } };
+        Content = new DockPanel { Children = { menu, status, _body } };
+        RestoreLayout();
 
         Opened += async (_, _) =>
         {
@@ -56,7 +63,34 @@ public sealed class MainWindow : Window
             if (_vm.Settings.Interface.Length == 0) await ShowSettingsAsync();
             else _vm.Connect();
         };
+        Closing += (_, _) => SaveLayout();
         Closed += (_, _) => _vm.Dispose();
+    }
+
+    private void RestoreLayout()
+    {
+        Width = _layout.Width;
+        Height = _layout.Height;
+        // The screen it was last on may have been unplugged, so only go back if the title bar would show.
+        if (_layout.X is { } x && _layout.Y is { } y && Screens.All.Any(s => s.WorkingArea.Contains(new PixelPoint(x + 100, y + 10))))
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            Position = new PixelPoint(x, y);
+        }
+        if (_layout.Maximised) WindowState = WindowState.Maximized;
+    }
+
+    private void SaveLayout()
+    {
+        _layout.Maximised = WindowState == WindowState.Maximized;
+        if (WindowState == WindowState.Normal)
+        {
+            // While maximised or minimised, the last normal size is worth keeping instead.
+            (_layout.X, _layout.Y) = (Position.X, Position.Y);
+            (_layout.Width, _layout.Height) = (ClientSize.Width, ClientSize.Height);
+        }
+        _layout.TreeWidth = _body.ColumnDefinitions[0].ActualWidth;
+        _layout.Save();
     }
 
     private Menu BuildMenu() => new()
@@ -166,14 +200,14 @@ public sealed class MainWindow : Window
                 {
                     Background = colour,
                     CornerRadius = new CornerRadius(3),
-                    MinWidth = 30,
+                    MinWidth = 28,
                     Padding = new Thickness(4, 1),
                     VerticalAlignment = VerticalAlignment.Center,
                     Child = new TextBlock
                     {
                         Text = node.Badge,
                         Foreground = Brushes.White,
-                        FontSize = 10,
+                        FontSize = Look.BadgeFontSize,
                         HorizontalAlignment = HorizontalAlignment.Center,
                     },
                 },
@@ -191,31 +225,16 @@ public sealed class MainWindow : Window
         var heading = new TextBlock
         {
             FontWeight = FontWeight.SemiBold,
-            Margin = new Thickness(12, 8),
-            MinHeight = 20,
+            Margin = new Thickness(10, 6),
+            MinHeight = 16,
             [!TextBlock.TextProperty] = new ReflectionBinding(nameof(MainViewModel.Header)),
         };
-        var columns = Row(new TextBlock { Text = "ID" }, new TextBlock { Text = "Property" }, new TextBlock { Text = "Value" });
-        columns.Margin = new Thickness(12, 4);
-        columns.Opacity = 0.7;
-
-        var list = new ListBox
-        {
-            ItemTemplate = new FuncDataTemplate<PropertyRow>((row, _) => row is null ? new Panel() : Row(
-                new TextBlock { Text = row.Id.ToString() },
-                new TextBlock { Text = row.Name, TextTrimming = TextTrimming.CharacterEllipsis },
-                new TextBlock { Text = row.Value, TextWrapping = TextWrapping.Wrap, Opacity = row.IsError ? 0.6 : 1 })),
-            [!ItemsControl.ItemsSourceProperty] = new ReflectionBinding(nameof(MainViewModel.Properties)),
-            [!ListBox.SelectedItemProperty] = new ReflectionBinding(nameof(MainViewModel.SelectedRow)) { Mode = BindingMode.TwoWay },
-        };
-        list.Styles.Add(new Style(x => x.OfType<ListBoxItem>())
-        {
-            Setters =
-            {
-                new Setter(ContentControl.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch),
-                new Setter(TemplatedControl.PaddingProperty, new Thickness(12, 4)),
-            },
-        });
+        var list = Look.Table(
+            Look.Column<PropertyRow>("ID", new GridLength(60), r => r.Id.ToString()),
+            Look.Column<PropertyRow>("Property", new GridLength(200), r => r.Name),
+            Look.Column<PropertyRow>("Value", new GridLength(1, GridUnitType.Star), r => r.Value, wrap: true, faint: r => r.IsError));
+        list.Bind(ItemsControl.ItemsSourceProperty, new ReflectionBinding(nameof(MainViewModel.Properties)));
+        list.Bind(ListBox.SelectedItemProperty, new ReflectionBinding(nameof(MainViewModel.SelectedRow)) { Mode = BindingMode.TwoWay });
         list.DoubleTapped += async (_, e) =>
         {
             if (e.Source is StyledElement { DataContext: PropertyRow row }) await WriteAsync(row);
@@ -228,19 +247,7 @@ public sealed class MainWindow : Window
         };
 
         DockPanel.SetDock(heading, Dock.Top);
-        DockPanel.SetDock(columns, Dock.Top);
-        return new DockPanel { Children = { heading, columns, list } };
-    }
-
-    private static Grid Row(params Control[] cells)
-    {
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions(PropertyColumns) };
-        for (var i = 0; i < cells.Length; i++)
-        {
-            Grid.SetColumn(cells[i], i);
-            grid.Children.Add(cells[i]);
-        }
-        return grid;
+        return new DockPanel { Children = { heading, list } };
     }
 
     private static Border BuildStatusBar()
@@ -251,7 +258,6 @@ public sealed class MainWindow : Window
         {
             var text = new TextBlock
             {
-                FontSize = 12,
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 [!TextBlock.TextProperty] = new ReflectionBinding(sources[i]),
                 [!ToolTip.TipProperty] = new ReflectionBinding(sources[i]),
@@ -263,7 +269,7 @@ public sealed class MainWindow : Window
         {
             BorderBrush = Brushes.Gray,
             BorderThickness = new Thickness(0, 1, 0, 0),
-            Padding = new Thickness(10, 5),
+            Padding = new Thickness(10, 4),
             Child = grid,
         };
     }

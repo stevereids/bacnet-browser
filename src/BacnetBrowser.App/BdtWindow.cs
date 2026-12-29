@@ -44,7 +44,7 @@ public sealed class BdtWindow : Window
             Spacing = 8,
             Children = { new TextBlock { Text = "BBMD address", VerticalAlignment = VerticalAlignment.Center }, _address, _read },
         });
-        if (note is not null) top.Children.Add(new TextBlock { Text = note, Opacity = 0.7, FontSize = 12, TextWrapping = TextWrapping.Wrap });
+        if (note is not null) top.Children.Add(new TextBlock { Text = note, Opacity = 0.7, FontSize = Look.SmallFontSize, TextWrapping = TextWrapping.Wrap });
 
         var heading = new Grid { ColumnDefinitions = new ColumnDefinitions(Columns), Margin = new Thickness(12, 0), Opacity = 0.7 };
         string[] titles = ["IP address", "Port", "Broadcast mask"];

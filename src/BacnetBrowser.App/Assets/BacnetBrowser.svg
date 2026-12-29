@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2A7FC1"/><stop offset="1" stop-color="#123F73"/></linearGradient></defs>
+<rect x="2" y="2" width="60" height="60" rx="13" fill="url(#g)"/>
+<path d="M32 26V44M14 44V35H50V44" fill="none" stroke="#D6ECFF" stroke-width="3" stroke-linejoin="round"/>
+<rect x="19" y="10" width="26" height="17" rx="3.5" fill="#FFFFFF"/>
+<rect x="23" y="14" width="12" height="9" rx="1.5" fill="#1C5A97"/>
+<circle cx="40" cy="16" r="2" fill="#35B56A"/><circle cx="40" cy="21.5" r="2" fill="#F5A623"/>
+<rect x="7" y="42" width="14" height="13" rx="3" fill="#4CD08A"/>
+<rect x="25" y="42" width="14" height="13" rx="3" fill="#FFC145"/>
+<rect x="43" y="42" width="14" height="13" rx="3" fill="#FF7A59"/>
+<g fill="#123F73"><rect x="11" y="47" width="6" height="3" rx="1"/><rect x="29" y="47" width="6" height="3" rx="1"/><rect x="47" y="47" width="6" height="3" rx="1"/></g>
+</svg>

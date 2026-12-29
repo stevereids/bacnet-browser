@@ -1,3 +1,5 @@
+<img src="src/BacnetBrowser.App/Assets/BacnetBrowser.svg" width="64" alt="">
+
 # BACnet Browser
 
 A rewrite of the original C++ Builder tool in C# on .NET 10, with Avalonia for the user interface.
@@ -122,6 +124,10 @@ listed for that vendor are also tried when an object is read.
 Change `<Version>` in `Directory.Build.props` and push to `main`. GitHub Actions builds the app,
 checks that it opens on Windows, and publishes a release with that version number. Versions below
 1.0 are marked as pre-releases. Pushes that leave the version alone are built but not released.
+
+## Changing the look
+
+Font sizes, row spacing and table styling are together in `src/BacnetBrowser.App/Look.cs`.
 
 ## Layout
 
