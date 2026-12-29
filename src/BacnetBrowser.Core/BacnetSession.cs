@@ -225,9 +225,12 @@ public sealed class BacnetSession : IDisposable
     /// Reads chosen properties from many objects, several objects per request where the device allows it.
     /// Properties an object does not have are left out of its results.
     /// </summary>
+    /// <param name="arrayIndexes">For array properties, the one entry to read instead of the whole array.</param>
     public async Task ReadManyAsync(DeviceInfo device, IReadOnlyList<BacnetObjectId> objects, Func<BacnetObjectTypes, uint[]> properties,
-        Action<BacnetObjectId, IReadOnlyDictionary<uint, IList<BacnetValue>>> found, CancellationToken ct = default)
+        Action<BacnetObjectId, IReadOnlyDictionary<uint, IList<BacnetValue>>> found, CancellationToken ct = default,
+        IReadOnlyDictionary<uint, uint>? arrayIndexes = null)
     {
+        uint Index(uint property) => arrayIndexes?.TryGetValue(property, out var index) == true ? index : All;
         var size = 10; // objects per request; 0 means the device only manages one property at a time
         for (var i = 0; i < objects.Count;)
         {
@@ -238,7 +241,7 @@ public sealed class BacnetSession : IDisposable
                 try
                 {
                     var specs = batch.Select(o => new BacnetReadAccessSpecification(o,
-                        [.. properties(o.type).Select(p => new BacnetPropertyReference(p))])).ToList();
+                        [.. properties(o.type).Select(p => new BacnetPropertyReference(p, Index(p)))])).ToList();
                     foreach (var r in await ReadMultipleAsync(device, specs, ct).ConfigureAwait(false))
                         foreach (var v in r.values)
                             if (results.TryGetValue(r.objectIdentifier, out var found1)) Keep(found1, v.property.propertyIdentifier, v.value);
@@ -253,7 +256,7 @@ public sealed class BacnetSession : IDisposable
             {
                 foreach (var p in properties(batch[0].type))
                 {
-                    try { Keep(results[batch[0]], p, await ReadAsync(device, batch[0], (BacnetPropertyIds)p, All, ct).ConfigureAwait(false)); }
+                    try { Keep(results[batch[0]], p, await ReadAsync(device, batch[0], (BacnetPropertyIds)p, Index(p), ct).ConfigureAwait(false)); }
                     catch (BacnetRequestException e) when (!e.TimedOut) { /* the object does not have it */ }
                 }
             }

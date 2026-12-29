@@ -160,8 +160,13 @@ public sealed class MainWindow : Window
 
         tree.ContextRequested += (_, e) =>
         {
-            if (e.Source is not StyledElement { DataContext: TreeNode { Kind: not NodeKind.Network } node }) return;
             e.Handled = true;
+            if (e.Source is not StyledElement { DataContext: TreeNode { Kind: not NodeKind.Network } node })
+            {
+                // A network, or the empty space around the items.
+                new ContextMenu { Items = { Item("Send Who-Is", () => _vm.DiscoverAsync()) } }.Open(tree);
+                return;
+            }
             tree.SelectedItem = node;
             NodeMenu(node).Open(tree);
         };
@@ -249,7 +254,16 @@ public sealed class MainWindow : Window
         };
 
         DockPanel.SetDock(heading, Dock.Top);
-        return new DockPanel { Children = { heading, list } };
+        // The transparent background lets the space around the heading take clicks too.
+        var panel = new DockPanel { Background = Brushes.Transparent, Children = { heading, list } };
+        panel.ContextRequested += (_, e) =>
+        {
+            e.Handled = true;
+            var refresh = Item("Refresh values", _vm.RefreshPropertiesAsync);
+            refresh.IsEnabled = _vm.CanRefreshProperties;
+            new ContextMenu { Items = { refresh } }.Open(panel);
+        };
+        return panel;
     }
 
     private static Border BuildStatusBar()

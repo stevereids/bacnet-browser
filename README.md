@@ -38,8 +38,9 @@ Use `osx-arm64` or `linux-x64` in place of `win-x64` for the other systems.
 | Discover devices | File > Send 'Who-Is', or Ctrl+W |
 | Find one device by instance | File > Find Device, or Ctrl+F |
 | List a device's objects | Double-click the device |
+| Discover devices from the tree | Right-click an empty part of the tree > Send Who-Is |
 | Show an object's properties | Double-click the object |
-| Read the properties again | F5 |
+| Read the properties again | F5, or right-click the property list > Refresh values |
 | Write a property | Double-click its row |
 | Read an object list again | Right-click the device > Read objects again |
 | Upload a trend log, view it and save it as CSV | Right-click the trend log > Upload trend log |
@@ -65,8 +66,9 @@ no devices answering.
 
 - **Add tree details** (off by default): shows the default property, normally the name, beside every
   object. Device names are always shown.
-- **Colourise status** (off by default): colours each object's text from its status flags. Blue is
-  fault, orange is overridden and red is in alarm. If several are set, the first of these is shown.
+- **Colourise status** (off by default): colours each object's text by its status. Blue is fault,
+  orange is overridden or commanded at priority 8 (manual operator), red is in alarm and magenta is
+  out of service. If several apply, the first of these is shown.
   Colours are read when a device's objects are listed, and again for one object when its properties
   are read. They do not update by themselves.
 

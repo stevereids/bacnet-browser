@@ -89,7 +89,7 @@ public sealed class SettingsWindow : FormWindow
         var details = Field("Add tree details", new CheckBox { IsChecked = current.AddTreeDetails });
         ToolTip.SetTip(details, "Shows the default property beside every object in the tree.");
         var colours = Field("Colourise status", new CheckBox { IsChecked = current.ColouriseStatus });
-        ToolTip.SetTip(colours, "Tree text: blue for fault, orange for overridden, red for in alarm. If several apply, the first of these is shown.");
+        ToolTip.SetTip(colours, "Tree text: blue for fault, orange for overridden or commanded at priority 8, red for in alarm, magenta for out of service. If several apply, the first of these is shown.");
 
         Note("To connect as a foreign device, enter the BBMD address and set Port to 0. Leave the address empty for normal broadcasts.");
         var foreign = Field("Foreign device", new TextBox { Text = current.ForeignDevice, PlaceholderText = "BBMD address" });

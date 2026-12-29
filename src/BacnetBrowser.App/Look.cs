@@ -34,6 +34,7 @@ internal static class Look
             (ObjectStatus.Fault, dark ? "#6CB0FF" : "#0B4FCF"),
             (ObjectStatus.Overridden, dark ? "#FFB04D" : "#C96A00"),
             (ObjectStatus.InAlarm, dark ? "#FF7B72" : "#D00000"),
+            (ObjectStatus.OutOfService, dark ? "#FF80FF" : "#C000C0"),
         ];
         return colours.Select(c => new Style(x => x.OfType<TextBlock>().PropertyEquals(Control.TagProperty, c.Status))
         {

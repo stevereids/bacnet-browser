@@ -24,23 +24,46 @@ public sealed record DeviceInfo(uint Instance, ushort Network, BacnetAddress Add
 }
 
 /// <summary>The one condition an object's tree colour stands for.</summary>
-public enum ObjectStatus { Normal, InAlarm, Overridden, Fault }
+public enum ObjectStatus { Normal, OutOfService, InAlarm, Overridden, Fault }
 
-public static class StatusFlags
+/// <summary>Works out an object's status from its status flags and its manual operator command.</summary>
+public static class StatusReader
 {
-    public const uint Property = 111;
+    public const uint Flags = 111, PriorityArray = 87;
 
-    /// <summary>When several flags are set, fault comes before overridden, and overridden before in-alarm.</summary>
-    public static ObjectStatus Read(IEnumerable<BacnetValue>? values)
+    /// <summary>Manual operator. A command here counts as an override.</summary>
+    public const uint ManualPriority = 8;
+
+    /// <summary>When several apply, the order is fault, overridden, in alarm, out of service.</summary>
+    /// <param name="flags">The status-flags property, if the object has it.</param>
+    /// <param name="priority">The whole priority array, or only its entry for <see cref="ManualPriority"/>.</param>
+    public static ObjectStatus Read(IList<BacnetValue>? flags, IList<BacnetValue>? priority)
     {
-        if (values?.FirstOrDefault().Value is not BacnetBitString bits) return ObjectStatus.Normal;
+        var bits = flags is { Count: > 0 } && flags[0].Value is BacnetBitString b ? b : default;
         bool Set(byte bit) => bit < bits.bits_used && bits.GetBit(bit); // in-alarm, fault, overridden, out-of-service
-        return Set(1) ? ObjectStatus.Fault : Set(2) ? ObjectStatus.Overridden : Set(0) ? ObjectStatus.InAlarm : ObjectStatus.Normal;
+        var commanded = priority switch
+        {
+            { Count: 1 } => priority[0].Value is not null,
+            { Count: >= (int)ManualPriority } => priority[(int)ManualPriority - 1].Value is not null,
+            _ => false,
+        };
+        return Set(1) ? ObjectStatus.Fault
+            : Set(2) || commanded ? ObjectStatus.Overridden
+            : Set(0) ? ObjectStatus.InAlarm
+            : Set(3) ? ObjectStatus.OutOfService
+            : ObjectStatus.Normal;
     }
 
-    /// <summary>False for the common object types that the standard gives no status flags.</summary>
-    public static bool Has(BacnetObjectTypes type) => type is not (BacnetObjectTypes.OBJECT_DEVICE or BacnetObjectTypes.OBJECT_FILE
-        or BacnetObjectTypes.OBJECT_CALENDAR or BacnetObjectTypes.OBJECT_NOTIFICATION_CLASS or BacnetObjectTypes.OBJECT_STRUCTURED_VIEW);
+    /// <summary>The properties worth asking an object of this type for.</summary>
+    public static uint[] PropertiesFor(BacnetObjectTypes type) => type switch
+    {
+        // The standard gives these no status flags.
+        BacnetObjectTypes.OBJECT_DEVICE or BacnetObjectTypes.OBJECT_FILE or BacnetObjectTypes.OBJECT_CALENDAR
+            or BacnetObjectTypes.OBJECT_NOTIFICATION_CLASS or BacnetObjectTypes.OBJECT_STRUCTURED_VIEW => [],
+        // Analog, binary and multi-state outputs and values, the other value types, and lighting outputs.
+        _ when (uint)type is 1 or 2 or 4 or 5 or 14 or 19 or (>= 39 and <= 50) or 54 or 55 => [Flags, PriorityArray],
+        _ => [Flags],
+    };
 }
 
 /// <summary>One row of the property list.</summary>

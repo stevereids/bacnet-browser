@@ -214,13 +214,16 @@ public sealed class MainViewModel(BrowserSettings settings, PropertyNames names,
 
             Status = $"{summary}, reading {(details && colours ? "details and status" : details ? "details" : "status")}...";
             uint[] Wanted(BacnetObjectTypes type) =>
-                [.. (details ? [property] : Array.Empty<uint>()).Union(colours && StatusFlags.Has(type) ? [StatusFlags.Property] : [])];
+                [.. (details ? [property] : Array.Empty<uint>()).Union(colours ? StatusReader.PropertiesFor(type) : [])];
+            // Only the manual operator entry is needed, unless the whole array is being shown.
+            var indexes = details && property == StatusReader.PriorityArray ? null
+                : new Dictionary<uint, uint> { [StatusReader.PriorityArray] = StatusReader.ManualPriority };
             await session.ReadManyAsync(device, [.. objects.Where(o => Wanted(o.type).Length > 0)], Wanted, (id, values) => post(() =>
             {
                 if (!byId.TryGetValue(id, out var child)) return;
                 if (details && values.TryGetValue(property, out var detail)) child.SetDetail(ValueText.Format(id.type, property, [.. detail]));
-                if (colours) child.Status = StatusFlags.Read(values.GetValueOrDefault(StatusFlags.Property));
-            }), ct);
+                if (colours) child.Status = StatusReader.Read(values.GetValueOrDefault(StatusReader.Flags), values.GetValueOrDefault(StatusReader.PriorityArray));
+            }), ct, indexes);
             if (Status.StartsWith(summary, StringComparison.Ordinal)) Status = summary;
         }
         catch (OperationCanceledException) { }
@@ -250,7 +253,10 @@ public sealed class MainViewModel(BrowserSettings settings, PropertyNames names,
             foreach (var row in rows) Properties.Add(row);
             SelectedRow = rows.FirstOrDefault(r => r.Id == keep);
             if (Settings.ColouriseStatus && node.Kind == NodeKind.Object)
-                node.Status = StatusFlags.Read(rows.FirstOrDefault(r => r.Id == StatusFlags.Property)?.Raw);
+            {
+                IList<BacnetValue>? Raw(uint id) => rows.FirstOrDefault(r => r.Id == id && !r.IsError)?.Raw.ToList();
+                node.Status = StatusReader.Read(Raw(StatusReader.Flags), Raw(StatusReader.PriorityArray));
+            }
             Status = $"{rows.Count} properties read at {DateTime.Now:HH:mm:ss}";
         }
         catch (OperationCanceledException) { }
@@ -262,6 +268,8 @@ public sealed class MainViewModel(BrowserSettings settings, PropertyNames names,
         }
         catch (Exception) { /* the session was closed underneath us */ }
     }
+
+    public bool CanRefreshProperties => _shown is not null;
 
     public Task RefreshPropertiesAsync() => _shown is { } node ? LoadPropertiesAsync(node) : Task.CompletedTask;
 
