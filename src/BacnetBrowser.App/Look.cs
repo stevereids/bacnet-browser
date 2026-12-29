@@ -5,6 +5,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Media;
 using Avalonia.Styling;
+using BacnetBrowser.Core;
 
 namespace BacnetBrowser.Desktop;
 
@@ -23,6 +24,22 @@ internal static class Look
         ["TableViewRowPadding"] = new Thickness(4, 2),
         ["TableViewCellPadding"] = new Thickness(6, 0),
     };
+
+    /// <summary>Colours the text of tree items by status. The text block's Tag holds the status.</summary>
+    public static IEnumerable<Style> StatusStyles()
+    {
+        var dark = Application.Current?.ActualThemeVariant == ThemeVariant.Dark;
+        (ObjectStatus Status, string Colour)[] colours =
+        [
+            (ObjectStatus.Fault, dark ? "#6CB0FF" : "#0B4FCF"),
+            (ObjectStatus.Overridden, dark ? "#FFB04D" : "#C96A00"),
+            (ObjectStatus.InAlarm, dark ? "#FF7B72" : "#D00000"),
+        ];
+        return colours.Select(c => new Style(x => x.OfType<TextBlock>().PropertyEquals(Control.TagProperty, c.Status))
+        {
+            Setters = { new Setter(TextBlock.ForegroundProperty, new SolidColorBrush(Color.Parse(c.Colour))) },
+        });
+    }
 
     public static WindowIcon Icon()
     {

@@ -25,12 +25,14 @@ public sealed class TreeNode(NodeKind kind, string label, string badge, long sor
     private readonly string _label = label;
     private string _title = label;
     private bool _isExpanded;
+    private ObjectStatus _status;
 
     public NodeKind Kind { get; } = kind;
     public string Badge { get; } = badge;
     public long SortKey { get; } = sortKey;
     public string Title { get => _title; private set => Set(ref _title, value); }
     public bool IsExpanded { get => _isExpanded; set => Set(ref _isExpanded, value); }
+    public ObjectStatus Status { get => _status; set => Set(ref _status, value); }
     public ObservableCollection<TreeNode> Children { get; } = [];
 
     public DeviceInfo? Device { get; set; }
@@ -207,12 +209,17 @@ public sealed class MainViewModel(BrowserSettings settings, PropertyNames names,
             node.IsExpanded = true;
             var summary = $"Device {device.Instance}: {objects.Count} objects";
             Status = summary;
-            if (!Settings.AddTreeDetails) return;
+            var (details, colours, property) = (Settings.AddTreeDetails, Settings.ColouriseStatus, (uint)Settings.DefaultProperty);
+            if (!details && !colours) return;
 
-            Status = $"{summary}, reading names...";
-            await session.ReadDetailsAsync(device, objects, (id, text) => post(() =>
+            Status = $"{summary}, reading {(details && colours ? "details and status" : details ? "details" : "status")}...";
+            uint[] Wanted(BacnetObjectTypes type) =>
+                [.. (details ? [property] : Array.Empty<uint>()).Union(colours && StatusFlags.Has(type) ? [StatusFlags.Property] : [])];
+            await session.ReadManyAsync(device, [.. objects.Where(o => Wanted(o.type).Length > 0)], Wanted, (id, values) => post(() =>
             {
-                if (byId.TryGetValue(id, out var child)) child.SetDetail(text);
+                if (!byId.TryGetValue(id, out var child)) return;
+                if (details && values.TryGetValue(property, out var detail)) child.SetDetail(ValueText.Format(id.type, property, [.. detail]));
+                if (colours) child.Status = StatusFlags.Read(values.GetValueOrDefault(StatusFlags.Property));
             }), ct);
             if (Status.StartsWith(summary, StringComparison.Ordinal)) Status = summary;
         }
@@ -242,6 +249,8 @@ public sealed class MainViewModel(BrowserSettings settings, PropertyNames names,
             Properties.Clear();
             foreach (var row in rows) Properties.Add(row);
             SelectedRow = rows.FirstOrDefault(r => r.Id == keep);
+            if (Settings.ColouriseStatus && node.Kind == NodeKind.Object)
+                node.Status = StatusFlags.Read(rows.FirstOrDefault(r => r.Id == StatusFlags.Property)?.Raw);
             Status = $"{rows.Count} properties read at {DateTime.Now:HH:mm:ss}";
         }
         catch (OperationCanceledException) { }

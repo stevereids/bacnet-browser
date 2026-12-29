@@ -61,6 +61,15 @@ The first start opens Settings so that you can pick the network adapter before a
 The BACnet library does not pass on a BBMD's refusal, so a rejected registration looks the same as
 no devices answering.
 
+## Settings for the tree
+
+- **Add tree details** (off by default): shows the default property, normally the name, beside every
+  object. Device names are always shown.
+- **Colourise status** (off by default): colours each object's text from its status flags. Blue is
+  fault, orange is overridden and red is in alarm. If several are set, the first of these is shown.
+  Colours are read when a device's objects are listed, and again for one object when its properties
+  are read. They do not update by themselves.
+
 ## Trend logs
 
 The whole buffer of a Trend Log or Trend Log Multiple is uploaded, oldest record first. Changes such

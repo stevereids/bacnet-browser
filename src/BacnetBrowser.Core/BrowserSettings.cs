@@ -30,7 +30,10 @@ public sealed class BrowserSettings
     public int DefaultProperty { get; set; } = 77;
 
     /// <summary>When true, the default property is read and shown for every object in the tree.</summary>
-    public bool AddTreeDetails { get; set; } = true;
+    public bool AddTreeDetails { get; set; }
+
+    /// <summary>When true, each object's status flags are read and set the colour of its text in the tree.</summary>
+    public bool ColouriseStatus { get; set; }
 
     /// <summary>BBMD to register with. Empty means local broadcast instead.</summary>
     public string ForeignDevice { get; set; } = "";

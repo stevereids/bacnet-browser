@@ -23,6 +23,26 @@ public sealed record DeviceInfo(uint Instance, ushort Network, BacnetAddress Add
     }
 }
 
+/// <summary>The one condition an object's tree colour stands for.</summary>
+public enum ObjectStatus { Normal, InAlarm, Overridden, Fault }
+
+public static class StatusFlags
+{
+    public const uint Property = 111;
+
+    /// <summary>When several flags are set, fault comes before overridden, and overridden before in-alarm.</summary>
+    public static ObjectStatus Read(IEnumerable<BacnetValue>? values)
+    {
+        if (values?.FirstOrDefault().Value is not BacnetBitString bits) return ObjectStatus.Normal;
+        bool Set(byte bit) => bit < bits.bits_used && bits.GetBit(bit); // in-alarm, fault, overridden, out-of-service
+        return Set(1) ? ObjectStatus.Fault : Set(2) ? ObjectStatus.Overridden : Set(0) ? ObjectStatus.InAlarm : ObjectStatus.Normal;
+    }
+
+    /// <summary>False for the common object types that the standard gives no status flags.</summary>
+    public static bool Has(BacnetObjectTypes type) => type is not (BacnetObjectTypes.OBJECT_DEVICE or BacnetObjectTypes.OBJECT_FILE
+        or BacnetObjectTypes.OBJECT_CALENDAR or BacnetObjectTypes.OBJECT_NOTIFICATION_CLASS or BacnetObjectTypes.OBJECT_STRUCTURED_VIEW);
+}
+
 /// <summary>One row of the property list.</summary>
 public sealed record PropertyRow(uint Id, string Name, string Value, IReadOnlyList<BacnetValue> Raw, bool IsError);
 

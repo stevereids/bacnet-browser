@@ -87,6 +87,9 @@ public sealed class SettingsWindow : FormWindow
         var property = Field("Default property", Box(current.DefaultProperty));
         ToolTip.SetTip(property, "Property shown beside each tree item. 77 is the object name.");
         var details = Field("Add tree details", new CheckBox { IsChecked = current.AddTreeDetails });
+        ToolTip.SetTip(details, "Shows the default property beside every object in the tree.");
+        var colours = Field("Colourise status", new CheckBox { IsChecked = current.ColouriseStatus });
+        ToolTip.SetTip(colours, "Tree text: blue for fault, orange for overridden, red for in alarm. If several apply, the first of these is shown.");
 
         Note("To connect as a foreign device, enter the BBMD address and set Port to 0. Leave the address empty for normal broadcasts.");
         var foreign = Field("Foreign device", new TextBox { Text = current.ForeignDevice, PlaceholderText = "BBMD address" });
@@ -104,6 +107,7 @@ public sealed class SettingsWindow : FormWindow
                 ApduTimeout = Number(timeout),
                 DefaultProperty = Number(property),
                 AddTreeDetails = details.IsChecked == true,
+                ColouriseStatus = colours.IsChecked == true,
                 ForeignDevice = foreign.Text?.Trim() ?? "",
                 BbmdPort = Number(bbmdPort),
                 Ttl = Number(ttl),

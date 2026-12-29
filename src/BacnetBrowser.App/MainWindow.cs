@@ -146,6 +146,7 @@ public sealed class MainWindow : Window
                 new Setter(TreeViewItem.IsExpandedProperty, new ReflectionBinding(nameof(TreeNode.IsExpanded)) { Mode = BindingMode.TwoWay }),
             },
         });
+        tree.Styles.AddRange(Look.StatusStyles());
         tree.DoubleTapped += async (_, e) =>
         {
             if (e.Source is StyledElement { DataContext: TreeNode node }) await _vm.OpenAsync(node);
@@ -215,6 +216,7 @@ public sealed class MainWindow : Window
                 {
                     VerticalAlignment = VerticalAlignment.Center,
                     [!TextBlock.TextProperty] = new ReflectionBinding(nameof(TreeNode.Title)),
+                    [!Control.TagProperty] = new ReflectionBinding(nameof(TreeNode.Status)),
                 },
             },
         };
