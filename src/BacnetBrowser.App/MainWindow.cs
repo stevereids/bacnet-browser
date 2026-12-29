@@ -142,6 +142,7 @@ public sealed class MainWindow : Window
         if (node.ObjectId.type == BacnetObjectTypes.OBJECT_DEVICE)
         {
             menu.Items.Add(Item("Synchronise time...", () => SynchroniseTimeAsync(node)));
+            menu.Items.Add(Item("BBMD table (BDT)...", () => { ShowBdt(node); return Task.CompletedTask; }));
             menu.Items.Add(Item("Export EDE...", () => ExportEdeAsync(node)));
         }
         return menu;
@@ -288,6 +289,13 @@ public sealed class MainWindow : Window
     private void ShowTrendLog(TreeNode node)
     {
         if (_vm.CreateTrendLogReader(node) is { } read) new TrendLogWindow(node.Title, read).Show(this);
+    }
+
+    private void ShowBdt(TreeNode node)
+    {
+        if (_vm.CreateBbmdClient() is not { } client) return;
+        var (address, note) = node.Device!.BbmdAddress;
+        new BdtWindow($"Device {node.Device.Instance}", address, note, client).Show(this);
     }
 
     private async Task SynchroniseTimeAsync(TreeNode node)

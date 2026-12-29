@@ -42,6 +42,7 @@ Use `osx-arm64` or `linux-x64` in place of `win-x64` for the other systems.
 | Read an object list again | Right-click the device > Read objects again |
 | Upload a trend log, view it and save it as CSV | Right-click the trend log > Upload trend log |
 | Set a device's clock from this computer | Right-click the device > Synchronise time |
+| Read and edit a BBMD's broadcast distribution table | Right-click the device > BBMD table (BDT) |
 | Export EDE files for one device | Right-click the device > Export EDE |
 | Export EDE files for every device found | File > Export EDE |
 
@@ -68,6 +69,18 @@ device's own and are not converted.
 
 The time is sent to the chosen device only, as local time or UTC. BACnet devices do not acknowledge
 it, so the browser reads the device's clock back half a second later and shows it in the status bar.
+
+## BBMD tables
+
+The Broadcast Distribution Table is read straight from the device's IP address, which you can change
+at the top of the window. Entries can be edited, added and removed. Writing replaces the whole table,
+so the changes are listed for you to confirm first, and the table is read back afterwards.
+
+- A mask of 255.255.255.255 is usual: broadcasts go to the other BBMD, which passes them on.
+- Every BBMD in the group normally needs the same table, including an entry for itself. Only the
+  device you chose is changed.
+- Newer devices often refuse this message and are configured through their Network Port object or
+  the manufacturer's tool instead. The table can usually still be read.
 
 ## EDE export
 

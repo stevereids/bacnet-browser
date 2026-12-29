@@ -265,6 +265,8 @@ public sealed class MainViewModel(BrowserSettings settings, PropertyNames names,
     public Func<IProgress<string>, CancellationToken, Task<TrendLogData>>? CreateTrendLogReader(TreeNode node) =>
         _session is { } session ? (progress, ct) => session.ReadTrendLogAsync(node.Device!, node.ObjectId, $"Device {node.Device!.Instance}  /  {node.Title}", progress, ct) : null;
 
+    public BbmdClient? CreateBbmdClient() => _session?.CreateBbmdClient();
+
     public async Task SynchroniseTimeAsync(TreeNode node, bool utc)
     {
         if (_session is not { } session) return;

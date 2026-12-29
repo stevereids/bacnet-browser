@@ -20,6 +20,7 @@ public sealed class BacnetSession : IDisposable
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _gates = new();
     private readonly object _registration = new();
     private BacnetClient? _client;
+    private string _localIp = "";
     private Timer? _reRegister;
 
     public BacnetSession(BrowserSettings settings, PropertyNames? names = null)
@@ -47,6 +48,8 @@ public sealed class BacnetSession : IDisposable
             : BrowserSettings.LocalAddresses().FirstOrDefault() ?? throw new InvalidOperationException("No network adapter was found.");
         if (!BrowserSettings.LocalAddresses().Contains(ip))
             throw new InvalidOperationException($"This computer no longer has the address {ip}. Choose another interface in Settings.");
+
+        _localIp = ip;
 
         if (_settings.UseForeignDevice)
         {
@@ -353,6 +356,10 @@ public sealed class BacnetSession : IDisposable
         }
         catch (BacnetRequestException e) when (!e.TimedOut) { return ["Value 1"]; }
     }
+
+    // ---- BBMD ----
+
+    public BbmdClient CreateBbmdClient() => new(_localIp, _settings.ApduTimeout);
 
     // ---- time ----
 
