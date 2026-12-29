@@ -41,6 +41,9 @@ jobs:
           -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
           -p:DebugType=embedded -o publish
 
+      - name: Check third-party notices
+        run: python tools/check-notices.py
+
       - name: Check that the app opens
         shell: pwsh
         run: |
@@ -58,10 +61,19 @@ jobs:
           "Window opened: $($app.MainWindowTitle)"
           Stop-Process -Id $app.Id
 
+      - name: Add licence files
+        shell: pwsh
+        run: |
+          Copy-Item LICENSE publish/LICENSE.txt
+          Copy-Item THIRD-PARTY-NOTICES.txt publish/
+
       - uses: actions/upload-artifact@v7
         with:
           name: BacnetBrowser-win-x64
-          path: publish/BacnetBrowser.exe
+          path: |
+            publish/BacnetBrowser.exe
+            publish/LICENSE.txt
+            publish/THIRD-PARTY-NOTICES.txt
           if-no-files-found: error
 
   release:
@@ -97,5 +109,5 @@ jobs:
           # Versions below 1.0 are marked as pre-releases.
           flags=()
           case "$TAG" in v0.*|*-*) flags+=(--prerelease) ;; esac
-          gh release create "$TAG" BacnetBrowser.exe --target "$GITHUB_SHA" \
+          gh release create "$TAG" BacnetBrowser.exe LICENSE.txt THIRD-PARTY-NOTICES.txt --target "$GITHUB_SHA" \
             --title "BACnet Browser $TAG" --generate-notes "${flags[@]}"

@@ -105,4 +105,8 @@ Export, Run Server, Load and Test Sequencer.
 ## Licence
 
 BACnet Browser is released under the [MIT licence](LICENSE), copyright 2026 Steve Reid.
-Avalonia and the ela-compil BACnet library are both MIT licensed.
+
+`BacnetBrowser.exe` contains other open-source components, listed with their licences in
+[THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). Each release includes that file; keep it with
+the program if you pass a copy on. The build fails if a bundled package has no notice, so adding a
+dependency means adding its licence there too.
