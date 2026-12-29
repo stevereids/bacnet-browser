@@ -43,8 +43,11 @@ public sealed class PropertyNames
             ?? _names.GetValueOrDefault((Any, Any, property));
     }
 
-    /// <summary>Property numbers with a name for this vendor and object type.</summary>
-    public IEnumerable<uint> KnownFor(uint vendor, BacnetObjectTypes objectType) => _names.Keys.Concat(BuiltIn.Value._names.Keys)
+    /// <summary>
+    /// Property numbers the user's own file names for this vendor and object type. The built-in names are
+    /// left out: there are over a thousand, far too many to try one by one on a slow device.
+    /// </summary>
+    public IEnumerable<uint> KnownFor(uint vendor, BacnetObjectTypes objectType) => _names.Keys
         .Where(k => (k.Vendor == vendor || k.Vendor == Any) && (k.ObjectType == (uint)objectType || k.ObjectType == Any))
         .Select(k => k.Property).Distinct().Order();
 

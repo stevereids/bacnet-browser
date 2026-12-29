@@ -123,13 +123,13 @@ which devices the lines below apply to:
 5001 = Controller mode
 ```
 
-The most specific match wins, then the names built into the program, then the standard name. The
-built-in vendor names are in `src/BacnetBrowser.Core/VendorPropertyNames.txt`. Lines that cannot be read are reported in the
+The most specific match wins, then the names built into the program, then the standard name. Over
+1,000 Siemens (vendor 7) names are built in, from `src/BacnetBrowser.Core/VendorPropertyNames.txt`. Lines that cannot be read are reported in the
 status bar and the rest still apply. To share one file between engineers, start the program with
 `--properties <file>`.
 
 On devices that support neither ReadPropertyMultiple nor the property-list property, the numbers
-listed for that vendor are also tried when an object is read.
+your own file lists for that vendor are also tried when an object is read.
 
 ## Making a release
 

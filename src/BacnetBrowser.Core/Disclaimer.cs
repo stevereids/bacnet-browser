@@ -6,7 +6,7 @@ namespace BacnetBrowser.Core;
 public static class Disclaimer
 {
     /// <summary>Raise this when the wording changes, and everyone is asked to agree again.</summary>
-    public const int Version = 1;
+    public const int Version = 2;
 
     public static IReadOnlyList<(string Heading, string Text)> Sections { get; } =
     [
@@ -20,7 +20,7 @@ public static class Disclaimer
             "damages, including any general, special, incidental or consequential damages arising out of the use or " +
             "inability to use the program (including but not limited to loss of data or data being rendered inaccurate or " +
             "losses sustained by you or third parties or a failure of the program to operate with any other programs), even " +
-            "if such holder or other party has been advised of the possibility of such damages."),
+            "if the author or other party has been advised of the possibility of such damages."),
     ];
 
     private sealed record Agreement(int Version, DateTime AgreedAt);

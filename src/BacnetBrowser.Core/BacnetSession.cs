@@ -429,7 +429,7 @@ public sealed class BacnetSession : IDisposable
         }
         catch (BacnetRequestException e) when (!e.TimedOut)
         {
-            // Anything the names file lists for this vendor is worth asking for too.
+            // Anything the user's own names file lists for this vendor is worth asking for too.
             wanted = [.. CommonProperties, .. _names.KnownFor(device.VendorId, id.type)];
             guessing = true;
         }
