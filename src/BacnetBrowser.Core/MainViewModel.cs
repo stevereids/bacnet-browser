@@ -51,6 +51,7 @@ public sealed class MainViewModel(BrowserSettings settings, PropertyNames names,
     private CancellationTokenSource _sessionCts = new();
     private CancellationTokenSource _propertiesCts = new();
     private TreeNode? _shown;
+    private bool _exporting;
     private string _connection = "Not connected", _selection = "", _status = "", _header = "";
     private PropertyRow? _selectedRow;
 
@@ -254,6 +255,77 @@ public sealed class MainViewModel(BrowserSettings settings, PropertyNames names,
     }
 
     public Task RefreshPropertiesAsync() => _shown is { } node ? LoadPropertiesAsync(node) : Task.CompletedTask;
+
+    // ---- trend logs, time and export ----
+
+    public static bool IsTrendLog(TreeNode node) => node.Kind == NodeKind.Object
+        && node.ObjectId.type is BacnetObjectTypes.OBJECT_TRENDLOG or BacnetObjectTypes.OBJECT_TREND_LOG_MULTIPLE;
+
+    /// <summary>Returns a function that uploads this log, for the trend log window to call.</summary>
+    public Func<IProgress<string>, CancellationToken, Task<TrendLogData>>? CreateTrendLogReader(TreeNode node) =>
+        _session is { } session ? (progress, ct) => session.ReadTrendLogAsync(node.Device!, node.ObjectId, $"Device {node.Device!.Instance}  /  {node.Title}", progress, ct) : null;
+
+    public async Task SynchroniseTimeAsync(TreeNode node, bool utc)
+    {
+        if (_session is not { } session) return;
+        var ct = _sessionCts.Token;
+        var instance = node.Device!.Instance;
+        Status = $"Sending the time to device {instance}...";
+        try
+        {
+            var clock = await session.SynchroniseTimeAsync(node.Device, utc, ct);
+            Status = clock is null
+                ? $"Time sent to device {instance}. Its clock could not be read back"
+                : $"Time sent to device {instance}. Its clock now reads {clock}";
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception e) { Status = $"Device {instance}: {e.Message}"; }
+    }
+
+    /// <summary>Devices to export: the given one, or all that have been discovered.</summary>
+    public IReadOnlyList<DeviceInfo> DevicesToExport(TreeNode? node) =>
+        node?.Device is { } one ? [one] : [.. Networks.SelectMany(n => n.Children).Select(d => d.Device!)];
+
+    public async Task ExportEdeAsync(IReadOnlyList<DeviceInfo> devices, string path)
+    {
+        if (_session is not { } session) return;
+        if (_exporting) { Status = "An export is already running"; return; }
+        _exporting = true;
+        var ct = _sessionCts.Token;
+        var ede = new EdeExport();
+        var failed = new List<uint>();
+        try
+        {
+            foreach (var device in devices)
+            {
+                var done = 0;
+                var added = new List<(BacnetObjectId, IReadOnlyDictionary<uint, IList<BacnetValue>>)>();
+                Status = $"Exporting device {device.Instance}...";
+                try
+                {
+                    var objects = await session.ReadObjectListAsync(device, null, ct);
+                    // The device itself comes first, as in the original's files.
+                    objects = [.. objects.OrderBy(o => o.type != BacnetObjectTypes.OBJECT_DEVICE)];
+                    await session.ReadManyAsync(device, objects, EdeExport.PropertiesFor, (id, values) =>
+                    {
+                        added.Add((id, values));
+                        if (++done % 10 == 0) post(() => { if (_exporting) Status = $"Exporting device {device.Instance}: {done} of {objects.Count} objects"; });
+                    }, ct);
+                    foreach (var (id, values) in added) ede.Add(device.Instance, id, values);
+                }
+                catch (BacnetRequestException) { failed.Add(device.Instance); }
+            }
+            _exporting = false;
+            var problem = failed.Count > 0 ? $". Not exported, no complete reply: device {string.Join(", ", failed)}" : "";
+            if (ede.Objects == 0) { Status = "Nothing exported" + problem; return; }
+            ede.Save(path, DateTime.Now);
+            Status = $"{ede.Objects} objects exported to {Path.GetFileName(path)} and its text files{problem}";
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception e) when (!ct.IsCancellationRequested) { Status = $"Export failed. {e.Message}"; }
+        catch (Exception) { /* the session was closed underneath us */ }
+        finally { _exporting = false; }
+    }
 
     // ---- writing ----
 

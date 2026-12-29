@@ -39,7 +39,11 @@ Use `osx-arm64` or `linux-x64` in place of `win-x64` for the other systems.
 | Show an object's properties | Double-click the object |
 | Read the properties again | F5 |
 | Write a property | Double-click its row |
-| Read an object list again | Right-click the device > Read again |
+| Read an object list again | Right-click the device > Read objects again |
+| Upload a trend log, view it and save it as CSV | Right-click the trend log > Upload trend log |
+| Set a device's clock from this computer | Right-click the device > Synchronise time |
+| Export EDE files for one device | Right-click the device > Export EDE |
+| Export EDE files for every device found | File > Export EDE |
 
 The first start opens Settings so that you can pick the network adapter before anything is sent.
 
@@ -53,6 +57,24 @@ The first start opens Settings so that you can pick the network adapter before a
 
 The BACnet library does not pass on a BBMD's refusal, so a rejected registration looks the same as
 no devices answering.
+
+## Trend logs
+
+The whole buffer of a Trend Log or Trend Log Multiple is uploaded, oldest record first. Changes such
+as "log disabled", "buffer purged" and clock changes appear in the Status column. Times are the
+device's own and are not converted.
+
+## Time synchronisation
+
+The time is sent to the chosen device only, as local time or UTC. BACnet devices do not acknowledge
+it, so the browser reads the device's clock back half a second later and shows it in the status bar.
+
+## EDE export
+
+Three files are written: the one you name, and two more with `StateTexts` and `UnitTexts` added to
+its name. Files already there with those names are replaced. Present-value-default, settable,
+supports-COV and vendor-specific-address are left empty. A device that stops answering is left out and named in the
+status bar.
 
 ## Property names
 
@@ -100,7 +122,7 @@ checks that it opens on Windows, and publishes a release with that version numbe
 
 ## Not carried over yet
 
-Export, Run Server, Load and Test Sequencer.
+Run Server and Load.
 
 ## Licence
 

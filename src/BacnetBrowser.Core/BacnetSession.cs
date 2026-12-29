@@ -211,38 +211,170 @@ public sealed class BacnetSession : IDisposable
     /// Reads the default property (normally the name) of each object, reporting each as it arrives.
     /// Objects without that property are skipped.
     /// </summary>
-    public async Task ReadDetailsAsync(DeviceInfo device, IReadOnlyList<BacnetObjectId> objects, Action<BacnetObjectId, string> found, CancellationToken ct = default)
+    public Task ReadDetailsAsync(DeviceInfo device, IReadOnlyList<BacnetObjectId> objects, Action<BacnetObjectId, string> found, CancellationToken ct = default)
     {
         var property = (uint)_settings.DefaultProperty;
-        var useMultiple = true;
+        return ReadManyAsync(device, objects, _ => [property],
+            (id, values) => { if (values.TryGetValue(property, out var v)) found(id, ValueText.Format(id.type, property, [.. v])); }, ct);
+    }
+
+    /// <summary>
+    /// Reads chosen properties from many objects, several objects per request where the device allows it.
+    /// Properties an object does not have are left out of its results.
+    /// </summary>
+    public async Task ReadManyAsync(DeviceInfo device, IReadOnlyList<BacnetObjectId> objects, Func<BacnetObjectTypes, uint[]> properties,
+        Action<BacnetObjectId, IReadOnlyDictionary<uint, IList<BacnetValue>>> found, CancellationToken ct = default)
+    {
+        var size = 10; // objects per request; 0 means the device only manages one property at a time
         for (var i = 0; i < objects.Count;)
         {
-            var batch = objects.Skip(i).Take(useMultiple ? 10 : 1).ToList();
-            try
+            var batch = objects.Skip(i).Take(Math.Max(size, 1)).ToList();
+            var results = batch.ToDictionary(o => o, _ => new Dictionary<uint, IList<BacnetValue>>());
+            if (size > 0)
             {
-                if (useMultiple)
+                try
                 {
-                    var specs = batch.Select(o => new BacnetReadAccessSpecification(o, [new BacnetPropertyReference(property)])).ToList();
+                    var specs = batch.Select(o => new BacnetReadAccessSpecification(o,
+                        [.. properties(o.type).Select(p => new BacnetPropertyReference(p))])).ToList();
                     foreach (var r in await ReadMultipleAsync(device, specs, ct).ConfigureAwait(false))
                         foreach (var v in r.values)
-                            Report(r.objectIdentifier, v.value);
+                            if (results.TryGetValue(r.objectIdentifier, out var found1)) Keep(found1, v.property.propertyIdentifier, v.value);
                 }
-                else
+                catch (BacnetRequestException e) when (!e.TimedOut)
                 {
-                    Report(batch[0], await ReadAsync(device, batch[0], (BacnetPropertyIds)property, All, ct).ConfigureAwait(false));
+                    size /= 2; // the reply was probably too big, so ask for less
+                    continue;
                 }
             }
-            catch (BacnetRequestException e) when (!e.TimedOut)
+            else
             {
-                if (useMultiple) { useMultiple = false; continue; }
+                foreach (var p in properties(batch[0].type))
+                {
+                    try { Keep(results[batch[0]], p, await ReadAsync(device, batch[0], (BacnetPropertyIds)p, All, ct).ConfigureAwait(false)); }
+                    catch (BacnetRequestException e) when (!e.TimedOut) { /* the object does not have it */ }
+                }
             }
+            foreach (var o in batch) found(o, results[o]);
             i += batch.Count;
         }
 
-        void Report(BacnetObjectId id, IList<BacnetValue> values)
+        static void Keep(Dictionary<uint, IList<BacnetValue>> into, uint property, IList<BacnetValue> values)
         {
-            if (values.Count > 0 && !IsError(values)) found(id, ValueText.Format(id.type, property, [.. values]));
+            if (values.Count > 0 && !IsError(values)) into[property] = values;
         }
+    }
+
+    // ---- trend logs ----
+
+    /// <summary>Uploads the whole buffer of a Trend Log or Trend Log Multiple, oldest record first.</summary>
+    public async Task<TrendLogData> ReadTrendLogAsync(DeviceInfo device, BacnetObjectId id, string title, IProgress<string>? progress = null, CancellationToken ct = default)
+    {
+        var multiple = id.type == BacnetObjectTypes.OBJECT_TREND_LOG_MULTIPLE;
+        var columns = await LogColumnsAsync(device, id, multiple, ct).ConfigureAwait(false);
+        var count = Convert.ToInt64((await ReadAsync(device, id, BacnetPropertyIds.PROP_RECORD_COUNT, All, ct).ConfigureAwait(false))[0].Value);
+        var before = await TotalAsync().ConfigureAwait(false);
+
+        // Newest first. If the log is full and gains records meanwhile, everything moves down a place, so
+        // working backwards re-reads a few records where working forwards would miss some.
+        var chunks = new List<List<byte[]>>();
+        long size = 100, high = count;
+        while (high > 0)
+        {
+            size = Math.Min(size, high);
+            List<byte[]> records;
+            try
+            {
+                var reply = await RunAsync(device, ct, () => Client.ReadRangeAsync(device.Address, id, (uint)(high - size + 1), (uint)size, cancellationToken: ct)).ConfigureAwait(false);
+                records = LogBufferDecoder.Split(reply.Range);
+            }
+            catch (BacnetRequestException e) when (!e.TimedOut && size > 1)
+            {
+                size = Math.Max(1, size / 2);
+                continue;
+            }
+            catch (FormatException) { throw new BacnetRequestException("The trend log data could not be decoded.", false); }
+            if (records.Count == 0) throw new BacnetRequestException("The device returned no trend log records.", false);
+            if (records.Count < size)
+            {
+                size = records.Count; // all that fits in one reply, so ask for that many from now on
+                continue;
+            }
+            chunks.Add(records);
+            high -= size;
+            progress?.Report($"Uploading trend log: {count - high} of {count} records");
+        }
+
+        var added = before is null || chunks.Count < 2 ? 0 : await TotalAsync().ConfigureAwait(false) - before ?? 0;
+        var all = new List<byte[]>();
+        for (var i = chunks.Count - 1; i >= 0; i--)
+        {
+            var chunk = chunks[i];
+            all.AddRange(chunk.Skip(added == 0 ? 0 : Overlap(all, chunk)));
+        }
+
+        try
+        {
+            return new TrendLogData(title, columns, [.. all.Select((r, i) => LogBufferDecoder.Decode(r, i + 1, multiple, columns.Count))]);
+        }
+        catch (FormatException) { throw new BacnetRequestException("The trend log data could not be decoded.", false); }
+
+        async Task<long?> TotalAsync()
+        {
+            try { return Convert.ToInt64((await ReadAsync(device, id, BacnetPropertyIds.PROP_TOTAL_RECORD_COUNT, All, ct).ConfigureAwait(false))[0].Value); }
+            catch (BacnetRequestException e) when (!e.TimedOut) { return null; }
+        }
+    }
+
+    /// <summary>How many records at the start of <paramref name="next"/> repeat the end of <paramref name="all"/>.</summary>
+    private static int Overlap(List<byte[]> all, List<byte[]> next)
+    {
+        for (var n = Math.Min(all.Count, next.Count); n > 0; n--)
+            if (Enumerable.Range(0, n).All(i => all[all.Count - n + i].AsSpan().SequenceEqual(next[i]))) return n;
+        return 0;
+    }
+
+    /// <summary>What the log records, for the column headings.</summary>
+    private async Task<IReadOnlyList<string>> LogColumnsAsync(DeviceInfo device, BacnetObjectId id, bool multiple, CancellationToken ct)
+    {
+        try
+        {
+            var values = await ReadAsync(device, id, BacnetPropertyIds.PROP_LOG_DEVICE_OBJECT_PROPERTY, All, ct).ConfigureAwait(false);
+            var names = values.Select(v => v.Value).OfType<BacnetDeviceObjectPropertyReference>().Select(r =>
+                ValueText.ObjectName(r.objectIdentifier) + (r.propertyIdentifier == BacnetPropertyIds.PROP_PRESENT_VALUE ? "" : $" {ValueText.PropertyName((uint)r.propertyIdentifier)}")).ToList();
+            if (names.Count > 0 && (multiple || names.Count == 1)) return names;
+        }
+        catch (BacnetRequestException e) when (!e.TimedOut) { }
+        if (!multiple) return ["Value"];
+        // Without the references, count the points by asking for the array's length.
+        try
+        {
+            var size = Convert.ToInt32((await ReadAsync(device, id, BacnetPropertyIds.PROP_LOG_DEVICE_OBJECT_PROPERTY, 0, ct).ConfigureAwait(false))[0].Value);
+            return [.. Enumerable.Range(1, Math.Clamp(size, 1, 1000)).Select(i => $"Value {i}")];
+        }
+        catch (BacnetRequestException e) when (!e.TimedOut) { return ["Value 1"]; }
+    }
+
+    // ---- time ----
+
+    /// <summary>
+    /// Sends this computer's time to one device. BACnet has no acknowledgement for this, so the device's
+    /// clock is read afterwards. Returns that clock, or null if it could not be read.
+    /// </summary>
+    public async Task<string?> SynchroniseTimeAsync(DeviceInfo device, bool utc, CancellationToken ct = default)
+    {
+        await RunAsync(device, ct, () =>
+        {
+            Client.SynchronizeTime(device.Address, utc ? DateTime.UtcNow : DateTime.Now);
+            return Task.FromResult(true);
+        }).ConfigureAwait(false);
+        await Task.Delay(500, ct).ConfigureAwait(false);
+        try
+        {
+            var date = await ReadAsync(device, device.ObjectId, BacnetPropertyIds.PROP_LOCAL_DATE, All, ct).ConfigureAwait(false);
+            var time = await ReadAsync(device, device.ObjectId, BacnetPropertyIds.PROP_LOCAL_TIME, All, ct).ConfigureAwait(false);
+            return $"{ValueText.Format(BacnetObjectTypes.OBJECT_DEVICE, 56, [.. date])} {ValueText.Format(BacnetObjectTypes.OBJECT_DEVICE, 57, [.. time])}";
+        }
+        catch (BacnetRequestException) { return null; }
     }
 
     /// <summary>Every property of an object, with its current value.</summary>

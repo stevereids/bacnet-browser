@@ -1,5 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <EmbeddedResource Include="EdeUnitTexts.csv" LogicalName="EdeUnitTexts.csv" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="BACnet" Version="4.0.0" />
   </ItemGroup>
 </Project>

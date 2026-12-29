@@ -1,3 +1,4 @@
+using System.IO.BACnet;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -73,6 +74,8 @@ public sealed class MainWindow : Window
                     Item("_Find Device...", FindDeviceAsync, new KeyGesture(Key.F, KeyModifiers.Control)),
                     Item("_Refresh Properties", _vm.RefreshPropertiesAsync, new KeyGesture(Key.F5)),
                     new Separator(),
+                    Item("_Export EDE...", () => ExportEdeAsync(null)),
+                    new Separator(),
                     Item("E_xit", () => { Close(); return Task.CompletedTask; }),
                 },
             },
@@ -120,13 +123,28 @@ public sealed class MainWindow : Window
             await _vm.OpenAsync(node);
         };
 
-        var reload = new MenuItem { Header = "Read again" };
-        reload.Click += async (_, _) =>
+        tree.ContextRequested += (_, e) =>
         {
-            if (tree.SelectedItem is TreeNode node) await _vm.OpenAsync(node, reload: true);
+            if (e.Source is not StyledElement { DataContext: TreeNode { Kind: not NodeKind.Network } node }) return;
+            e.Handled = true;
+            tree.SelectedItem = node;
+            NodeMenu(node).Open(tree);
         };
-        tree.ContextMenu = new ContextMenu { Items = { reload } };
         return tree;
+    }
+
+    private ContextMenu NodeMenu(TreeNode node)
+    {
+        var menu = new ContextMenu();
+        menu.Items.Add(Item(node.Kind == NodeKind.Device ? "Read objects again" : "Read properties", () => _vm.OpenAsync(node, reload: true)));
+        if (MainViewModel.IsTrendLog(node))
+            menu.Items.Add(Item("Upload trend log...", () => { ShowTrendLog(node); return Task.CompletedTask; }));
+        if (node.ObjectId.type == BacnetObjectTypes.OBJECT_DEVICE)
+        {
+            menu.Items.Add(Item("Synchronise time...", () => SynchroniseTimeAsync(node)));
+            menu.Items.Add(Item("Export EDE...", () => ExportEdeAsync(node)));
+        }
+        return menu;
     }
 
     private static Control NodeView(TreeNode node)
@@ -265,6 +283,31 @@ public sealed class MainWindow : Window
     {
         if (await new FindDeviceWindow().ShowDialog<uint?>(this) is { } instance)
             await _vm.DiscoverAsync(instance);
+    }
+
+    private void ShowTrendLog(TreeNode node)
+    {
+        if (_vm.CreateTrendLogReader(node) is { } read) new TrendLogWindow(node.Title, read).Show(this);
+    }
+
+    private async Task SynchroniseTimeAsync(TreeNode node)
+    {
+        if (await new TimeSyncWindow(node.Device!.Instance).ShowDialog<bool?>(this) is { } utc)
+            await _vm.SynchroniseTimeAsync(node, utc);
+    }
+
+    private async Task ExportEdeAsync(TreeNode? node)
+    {
+        var devices = _vm.DevicesToExport(node);
+        if (devices.Count == 0) { _vm.Notify("There are no devices to export. Send Who-Is first."); return; }
+        var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = devices.Count == 1 ? $"Export EDE for device {devices[0].Instance}" : $"Export EDE for {devices.Count} devices",
+            SuggestedFileName = devices.Count == 1 ? $"Device{devices[0].Instance}_ede.csv" : "site_ede.csv",
+            DefaultExtension = "csv",
+            FileTypeChoices = [TrendLogWindow.CsvFiles],
+        });
+        if (file?.TryGetLocalPath() is { } path) await _vm.ExportEdeAsync(devices, path);
     }
 
     private async Task WriteAsync(PropertyRow row)

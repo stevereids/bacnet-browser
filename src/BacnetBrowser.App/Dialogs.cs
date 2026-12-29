@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using BacnetBrowser.Core;
 
 namespace BacnetBrowser.Desktop;
@@ -132,6 +133,28 @@ public sealed class FindDeviceWindow : FormWindow
         };
         Finish(find);
         Opened += (_, _) => instance.Focus();
+    }
+}
+
+/// <summary>Closes with true for UTC, false for local time, or null if cancelled.</summary>
+public sealed class TimeSyncWindow : FormWindow
+{
+    public TimeSyncWindow(uint device) : base("Synchronise Time", 400)
+    {
+        Note($"Sets the clock of device {device} from this computer's clock.");
+        var kind = Field("Send as", new ComboBox { ItemsSource = new[] { "Local time", "UTC" }, SelectedIndex = 0 });
+        var clock = Field("Time to send", new TextBlock { VerticalAlignment = VerticalAlignment.Center });
+        void Tick() => clock.Text = (kind.SelectedIndex == 1 ? DateTime.UtcNow : DateTime.Now).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+        var timer = new DispatcherTimer(TimeSpan.FromMilliseconds(250), DispatcherPriority.Normal, (_, _) => Tick());
+        kind.SelectionChanged += (_, _) => Tick();
+        Tick();
+        timer.Start();
+        Closed += (_, _) => timer.Stop();
+        Note("With UTC, the device works out local time from its own UTC offset.");
+
+        var send = new Button { Content = "Send" };
+        send.Click += (_, _) => Close((bool?)(kind.SelectedIndex == 1));
+        Finish(send);
     }
 }
 

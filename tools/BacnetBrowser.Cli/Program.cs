@@ -8,6 +8,10 @@ const string usage = """
     bacnet-cli [options] props   <device> <type:inst>     list an object's properties
     bacnet-cli [options] write   <device> <type:inst> <property> <data type> <value> [priority]
 
+    bacnet-cli [options] trend   <device> <type:inst>     upload a trend log as CSV
+    bacnet-cli [options] ede     <device> <file.csv>      export a device as EDE
+    bacnet-cli [options] time    <device> [utc]           send this computer's time
+
     Options: --interface <ip>  --bbmd <ip[:port]>  --port <port>  --timeout <ms>  --wait <ms>  --properties <file>
     Without options, the settings saved by BACnet Browser are used.
     --interface selects port 47808 and --bbmd selects port 0, unless --port comes after them.
@@ -95,6 +99,18 @@ try
             await session.WriteAsync(device, target, uint.Parse(words[3]), ValueText.Parse(tag, words[5]),
                 words.Count > 6 ? byte.Parse(words[6]) : null, null);
             await ShowAsync(target);
+            break;
+        case "trend":
+            var log = await session.ReadTrendLogAsync(device, ObjectId(words[2]), words[2], new Progress<string>(Console.Error.WriteLine));
+            Console.Write(log.ToCsv());
+            break;
+        case "ede":
+            var ede = new EdeExport();
+            await session.ReadManyAsync(device, await session.ReadObjectListAsync(device), EdeExport.PropertiesFor, (id, values) => ede.Add(device.Instance, id, values));
+            foreach (var name in ede.Save(Path.GetFullPath(words[2]), DateTime.Now)) Console.WriteLine(name);
+            break;
+        case "time":
+            Console.WriteLine($"Device clock: {await session.SynchroniseTimeAsync(device, words.Count > 2 && words[2] == "utc") ?? "could not be read"}");
             break;
         default:
             Console.WriteLine(usage);
