@@ -74,6 +74,52 @@ public abstract class FormWindow : Window
         int.TryParse(box.Text, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : -1;
 }
 
+/// <summary>Closes with true only if the person selects I Agree.</summary>
+public sealed class DisclaimerWindow : Window
+{
+    public DisclaimerWindow()
+    {
+        Title = "BACnet Browser";
+        Width = 600;
+        SizeToContent = SizeToContent.Height;
+        CanResize = false;
+        ShowInTaskbar = false;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+
+        var text = new StackPanel { Spacing = 8, Margin = new Thickness(0, 0, 12, 0) };
+        foreach (var (heading, body) in Disclaimer.Sections)
+        {
+            text.Children.Add(new TextBlock { Text = heading, FontWeight = FontWeight.SemiBold, FontSize = 14 });
+            text.Children.Add(new SelectableTextBlock { Text = body, FontSize = 13, LineHeight = 19, TextWrapping = TextWrapping.Wrap });
+        }
+
+        // Neither button is the default, so a stray Enter cannot agree by accident.
+        var agree = new Button { Content = "I Agree" };
+        agree.Click += (_, _) => Close(true);
+        var decline = new Button { Content = "Decline and Exit", IsCancel = true };
+        decline.Click += (_, _) => Close(false);
+
+        Content = new StackPanel
+        {
+            Margin = new Thickness(20),
+            Spacing = 14,
+            Children =
+            {
+                new TextBlock { Text = "Please read the following before using BACnet Browser.", TextWrapping = TextWrapping.Wrap },
+                new ScrollViewer { MaxHeight = 460, Content = text },
+                new TextBlock { Text = "Select I Agree to accept these terms and continue. You will only be asked once.", TextWrapping = TextWrapping.Wrap },
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 8,
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    Children = { agree, decline },
+                },
+            },
+        };
+    }
+}
+
 public sealed class SettingsWindow : FormWindow
 {
     public SettingsWindow(BrowserSettings current) : base("Settings", 400)

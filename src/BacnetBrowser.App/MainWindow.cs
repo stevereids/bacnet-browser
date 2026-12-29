@@ -59,6 +59,12 @@ public sealed class MainWindow : Window
 
         Opened += async (_, _) =>
         {
+            // Nothing touches the network until the disclaimer has been agreed to.
+            if (!Disclaimer.IsAccepted())
+            {
+                if (!await new DisclaimerWindow().ShowDialog<bool>(this)) { Close(); return; }
+                Disclaimer.Accept();
+            }
             // First run: let the user choose the adapter before anything is sent.
             if (_vm.Settings.Interface.Length == 0) await ShowSettingsAsync();
             else _vm.Connect();

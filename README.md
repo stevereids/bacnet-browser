@@ -49,7 +49,8 @@ Use `osx-arm64` or `linux-x64` in place of `win-x64` for the other systems.
 | Export EDE files for one device | Right-click the device > Export EDE |
 | Export EDE files for every device found | File > Export EDE |
 
-The first start opens Settings so that you can pick the network adapter before anything is sent.
+The first start shows a disclaimer that has to be agreed to once, then opens Settings so that you can
+pick the network adapter before anything is sent. The wording is in `src/BacnetBrowser.Core/Disclaimer.cs`.
 
 ## Connection modes
 
