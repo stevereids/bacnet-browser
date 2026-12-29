@@ -3,7 +3,13 @@
 A rewrite of the original C++ Builder tool in C# on .NET 10, with Avalonia for the user interface.
 It is meant to run on Windows, macOS and Linux from the same code.
 
-## Run it
+## Download
+
+Ready-to-run Windows builds are on the [Releases](https://github.com/stevereids/bacnet-browser/releases)
+page. `BacnetBrowser.exe` needs nothing else installed. It is not code-signed, so Windows may show a
+SmartScreen warning the first time.
+
+## Run it from source
 
 1. Install the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0).
 2. In this folder, run:
@@ -74,6 +80,12 @@ status bar and the rest still apply. To share one file between engineers, start 
 
 On devices that support neither ReadPropertyMultiple nor the property-list property, the numbers
 listed for that vendor are also tried when an object is read.
+
+## Making a release
+
+Change `<Version>` in `Directory.Build.props` and push to `main`. GitHub Actions builds the app,
+checks that it opens on Windows, and publishes a release with that version number. Versions below
+1.0 are marked as pre-releases. Pushes that leave the version alone are built but not released.
 
 ## Layout
 

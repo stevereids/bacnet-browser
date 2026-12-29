@@ -1,0 +1,101 @@
+# Builds the Windows app on every push and pull request.
+# On main, publishes a GitHub release when <Version> in Directory.Build.props has no release yet.
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Read version
+        id: version
+        shell: pwsh
+        run: |
+          $version = ([xml](Get-Content Directory.Build.props -Raw)).SelectSingleNode('//Version').InnerText.Trim()
+          if ($version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') { throw "Unexpected version '$version'" }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Build everything
+        run: dotnet build BacnetBrowser.slnx -c Release
+
+      - name: Publish BacnetBrowser.exe
+        run: >
+          dotnet publish src/BacnetBrowser.App -c Release -r win-x64 --self-contained
+          -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:DebugType=embedded -o publish
+
+      - name: Check that the app opens
+        shell: pwsh
+        run: |
+          $app = Start-Process publish/BacnetBrowser.exe -PassThru
+          $deadline = (Get-Date).AddSeconds(60)
+          do {
+            Start-Sleep -Seconds 1
+            $app.Refresh()
+            if ($app.HasExited) { throw "BacnetBrowser.exe closed by itself with code $($app.ExitCode)" }
+          } until ($app.MainWindowHandle -ne 0 -or (Get-Date) -gt $deadline)
+          if ($app.MainWindowHandle -eq 0) { throw 'No window appeared within 60 seconds' }
+          Start-Sleep -Seconds 5
+          $app.Refresh()
+          if ($app.HasExited) { throw "BacnetBrowser.exe closed after opening, with code $($app.ExitCode)" }
+          "Window opened: $($app.MainWindowTitle)"
+          Stop-Process -Id $app.Id
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: BacnetBrowser-win-x64
+          path: publish/BacnetBrowser.exe
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency: release
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: v${{ needs.build.outputs.version }}
+    steps:
+      - name: Look for an existing release
+        id: existing
+        run: |
+          tags=$(gh release list --limit 1000 --json tagName --jq '.[].tagName')
+          if grep -Fxq "$TAG" <<< "$tags"; then
+            echo "$TAG is already released. Change the version to publish a new one."
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/download-artifact@v8
+        if: steps.existing.outputs.found != 'true'
+        with:
+          name: BacnetBrowser-win-x64
+
+      - name: Publish release
+        if: steps.existing.outputs.found != 'true'
+        run: |
+          # Versions below 1.0 are marked as pre-releases.
+          flags=()
+          case "$TAG" in v0.*|*-*) flags+=(--prerelease) ;; esac
+          gh release create "$TAG" BacnetBrowser.exe --target "$GITHUB_SHA" \
+            --title "BACnet Browser $TAG" --generate-notes "${flags[@]}"
