@@ -5,6 +5,8 @@
 A rewrite of the original C++ Builder tool in C# on .NET 10, with Avalonia for the user interface.
 It is meant to run on Windows, macOS and Linux from the same code.
 
+<img src="src/Screenshot 2026-12-30 141718.png" width="1024" alt="">
+
 ## Download
 
 Ready-to-run Windows builds are on the [Releases](https://github.com/stevereids/bacnet-browser/releases)
