@@ -9,6 +9,13 @@ public sealed record DeviceInfo(uint Instance, ushort Network, BacnetAddress Add
     public BacnetObjectId ObjectId => new(BacnetObjectTypes.OBJECT_DEVICE, Instance);
     public string AddressText => Address.ToString(false);
 
+    /// <summary>
+    /// The IP address to try for the device's web page. Behind a router, that is the device's own address
+    /// there if it has one, and otherwise the router's.
+    /// </summary>
+    public (System.Net.IPAddress Address, bool IsRouter) WebAddress =>
+        Address.RoutedSource is { adr.Length: 6 } own ? (new(own.adr.AsSpan(0, 4)), false) : (new(Address.adr.AsSpan(0, 4)), Address.RoutedSource is not null);
+
     /// <summary>Where to look for this device's BBMD table, and a note if that needs explaining.</summary>
     public (string Address, string? Note) BbmdAddress
     {

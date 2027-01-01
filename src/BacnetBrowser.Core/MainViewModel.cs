@@ -54,6 +54,8 @@ public sealed class MainViewModel(BrowserSettings settings, PropertyNames names,
     private CancellationTokenSource _propertiesCts = new();
     private TreeNode? _shown;
     private bool _exporting;
+    private int _replies;
+    private bool _routersAnswered;
     private string _connection = "Not connected", _selection = "", _status = "", _header = "";
     private PropertyRow? _selectedRow;
 
@@ -76,8 +78,8 @@ public sealed class MainViewModel(BrowserSettings settings, PropertyNames names,
     {
         Disconnect();
         var session = new BacnetSession(Settings, names);
-        session.DeviceFound += d => post(() => { if (_session == session) AddDevice(d); });
-        session.NetworkFound += n => post(() => { if (_session == session) NetworkNode(n); });
+        session.DeviceFound += d => post(() => { if (_session == session) { _replies++; AddDevice(d); } });
+        session.NetworkFound += n => post(() => { if (_session == session) { _routersAnswered = true; NetworkNode(n); } });
         try
         {
             session.Start();
@@ -114,10 +116,21 @@ public sealed class MainViewModel(BrowserSettings settings, PropertyNames names,
         return Connect();
     }
 
+    /// <summary>Raised when a search found nothing, with advice that suits the current settings.</summary>
+    public event Action<DiscoveryAdvice, uint?>? NothingFound;
+
+    private void Advise(uint? instance, string? problem = null) =>
+        NothingFound?.Invoke(DiscoveryAdvice.For(Settings, BrowserSettings.LocalAddresses(), Connection, instance, _routersAnswered, problem), instance);
+
     /// <summary>Sends Who-Is for every device, or for a single device instance.</summary>
     public async Task DiscoverAsync(uint? instance = null)
     {
-        if (_session is null && !Connect()) return;
+        (_replies, _routersAnswered) = (0, false);
+        if (_session is null && !Connect())
+        {
+            Advise(instance, Status);
+            return;
+        }
         var session = _session!;
         var ct = _sessionCts.Token;
         try
@@ -135,6 +148,8 @@ public sealed class MainViewModel(BrowserSettings settings, PropertyNames names,
                 Status = Settings.UseForeignDevice
                     ? $"No devices answered. Check that the BBMD at {Settings.ForeignDevice} accepts foreign devices."
                     : "No devices answered. Check the interface in Settings.";
+            // Judged on this search alone: devices still listed from an earlier one may have gone.
+            if (_replies == 0) Advise(instance);
         }
         catch (OperationCanceledException) { }
         catch (Exception e) { Status = e.Message; }
@@ -281,6 +296,37 @@ public sealed class MainViewModel(BrowserSettings settings, PropertyNames names,
     /// <summary>Returns a function that uploads this log, for the trend log window to call.</summary>
     public Func<IProgress<string>, CancellationToken, Task<TrendLogData>>? CreateTrendLogReader(TreeNode node) =>
         _session is { } session ? (progress, ct) => session.ReadTrendLogAsync(node.Device!, node.ObjectId, $"Device {node.Device!.Instance}  /  {node.Title}", progress, ct) : null;
+
+    /// <summary>The device's web page, or null if there is none. The status bar says what happened.</summary>
+    public async Task<Uri?> FindWebPageAsync(TreeNode node)
+    {
+        var instance = node.Device!.Instance;
+        var (address, isRouter) = node.Device.WebAddress;
+        var whose = isRouter ? $"the router for device {instance}" : $"device {instance}";
+        Status = $"Looking for the web page of {whose} at {address}...";
+        try
+        {
+            var page = await WebPage.FindAsync(address, ct: _sessionCts.Token);
+            Status = page is null ? $"No web page at {address}: ports 80 and 443 did not answer" : $"Opening {page} for {whose}";
+            return page;
+        }
+        catch (OperationCanceledException) { return null; }
+    }
+
+    /// <summary>True for objects such as schedules, whose structure the JSON editor knows.</summary>
+    public static bool HasStructure(TreeNode node) => node.Kind == NodeKind.Object && Structures.PropertiesFor(node.ObjectId.type).Length > 0;
+
+    /// <summary>An editor for an object's complex properties.</summary>
+    public StructureEditor? CreateStructureEditor(TreeNode node) => _session is { } session
+        ? new StructureEditor(session, node.Device!, node.ObjectId, Structures.PropertiesFor(node.ObjectId.type), $"Device {node.Device!.Instance}  /  {node.Title}") : null;
+
+    /// <summary>An editor for one property of the object on screen.</summary>
+    public StructureEditor? CreateStructureEditor(PropertyRow row) => _session is { } session && _shown is { } node
+        ? new StructureEditor(session, node.Device!, node.ObjectId, [row.Id], $"Device {node.Device!.Instance}  /  {node.Title}  /  {row.Name}") : null;
+
+    /// <summary>True if the property is more than one simple value, so the ordinary Write window does not suit it.</summary>
+    public bool IsComplex(PropertyRow row) => _shown is { } node && !row.IsError
+        && (Structures.Known(node.ObjectId.type, row.Id) is not null || row.Raw.Count != 1 || !ValueText.WritableTags.Contains(row.Raw[0].Tag));
 
     public BbmdClient? CreateBbmdClient() => _session?.CreateBbmdClient();
 

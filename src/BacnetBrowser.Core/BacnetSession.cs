@@ -486,6 +486,82 @@ public sealed class BacnetSession : IDisposable
             return true;
         });
 
+    // ---- raw access ----
+
+    /// <summary>A property exactly as the device encodes it. Arrays are read entry by entry if that is all the device can do.</summary>
+    internal async Task<byte[]> ReadRawAsync(DeviceInfo device, BacnetObjectId id, uint property, bool array, CancellationToken ct = default)
+    {
+        try { return await ReadRawAsync(device, id, property, All, ct).ConfigureAwait(false); }
+        catch (BacnetRequestException e) when (array && !e.TimedOut && e.Message.StartsWith("abort", StringComparison.OrdinalIgnoreCase)) { /* too big for one reply */ }
+
+        var size = new TagReader(await ReadRawAsync(device, id, property, 0u, ct).ConfigureAwait(false));
+        var count = Basic.Unsigned(size.Take(size.Header()));
+        var all = new List<byte>();
+        for (uint i = 1; i <= count; i++) all.AddRange(await ReadRawAsync(device, id, property, i, ct).ConfigureAwait(false));
+        return [.. all];
+    }
+
+    private async Task<byte[]> ReadRawAsync(DeviceInfo device, BacnetObjectId id, uint property, uint index, CancellationToken ct)
+    {
+        var reply = await RequestAsync(device, BacnetConfirmedServices.SERVICE_CONFIRMED_READ_PROPERTY, id, property, index, null, ct).ConfigureAwait(false);
+        try
+        {
+            // object [0], property [1], optional index [2], then the value inside tag [3]
+            var reader = new TagReader(reply ?? []);
+            while (!reader.IsOpening(3)) reader.Skip();
+            reader.Open(3);
+            var from = reader.Position;
+            while (!reader.IsClosing(3)) reader.Skip();
+            return reader.Slice(from);
+        }
+        catch (FormatException) { throw new BacnetRequestException("The reply could not be decoded.", false); }
+    }
+
+    /// <summary>Writes an already encoded value to a property, or to one entry of an array.</summary>
+    internal Task WriteRawAsync(DeviceInfo device, BacnetObjectId id, uint property, uint? index, byte[] value, CancellationToken ct = default) =>
+        RequestAsync(device, BacnetConfirmedServices.SERVICE_CONFIRMED_WRITE_PROPERTY, id, property, index ?? All, value, ct);
+
+    /// <summary>The largest encoded value that fits in one write to this device. Requests are not sent in segments.</summary>
+    internal static int MaxWrite(DeviceInfo device) => (int)Math.Min(device.MaxApdu, 1476) - 24;
+
+    // The library has calls like this, but they cut the property number down to one byte, so a request
+    // for property 371 would reach property 115 instead.
+    private Task<byte[]?> RequestAsync(DeviceInfo device, BacnetConfirmedServices service, BacnetObjectId id, uint property, uint index, byte[]? value, CancellationToken ct) =>
+        RunAsync<byte[]?>(device, ct, async () =>
+        {
+            var invokeId = (byte)Interlocked.Increment(ref NextInvokeId(Client));
+            var buffer = Client.GetEncodeBuffer(Client.Transport.HeaderLength);
+            NPDU.Encode(buffer, BacnetNpduControls.PriorityNormalMessage | BacnetNpduControls.ExpectingReply, device.Address.RoutedSource, device.Address.RoutedDestination);
+            APDU.EncodeConfirmedServiceRequest(buffer, BacnetPduTypes.PDU_TYPE_CONFIRMED_SERVICE_REQUEST | BacnetPduTypes.SEGMENTED_RESPONSE_ACCEPTED,
+                service, Client.MaxSegments, Client.Transport.MaxAdpuLength, invokeId);
+            var body = new TagWriter();
+            body.Primitive(12, 0, Basic.ObjectId($"{(uint)id.type}:{id.instance}"));
+            body.Primitive(9, 1, Basic.Unsigned(property));
+            if (index != All) body.Primitive(2, 2, Basic.Unsigned(index));
+            var bytes = body.ToArray();
+            buffer.Add(bytes, bytes.Length);
+            if (value is not null)
+            {
+                buffer.Add(0x3E);
+                buffer.Add(value, value.Length);
+                buffer.Add(0x3F);
+            }
+            if (buffer.result != EncodeResult.Good) throw new InvalidOperationException("The value is too large to send.");
+
+            using var request = new BacnetAsyncResult(Client, device.Address, invokeId, buffer.buffer, buffer.offset - Client.Transport.HeaderLength, true, Client.TransmitTimeout);
+            for (var attempt = 0; attempt < Client.Retries; attempt++)
+            {
+                request.Resend();
+                if (!await request.GetResultOrTimeout(Client.Timeout, ct).ConfigureAwait(false)) continue;
+                return request.Error is { } error ? throw error : (byte[]?)request.Result;
+            }
+            throw new TimeoutException();
+        });
+
+    // Replies are matched by this number alone, so these requests have to share the library's own counter.
+    [System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "_invokeId")]
+    private static extern ref int NextInvokeId(BacnetClient client);
+
     // ---- plumbing ----
 
     private Task<IList<BacnetValue>> ReadAsync(DeviceInfo device, BacnetObjectId id, BacnetPropertyIds property, uint index, CancellationToken ct) =>

@@ -45,6 +45,9 @@ Use `osx-arm64` or `linux-x64` in place of `win-x64` for the other systems.
 | Read the properties again | F5, or right-click the property list > Refresh values |
 | Write a property | Double-click its row |
 | Read an object list again | Right-click the device > Read objects again |
+| Open a device's own web page | Right-click the device > Open web page |
+| Edit a schedule, notification class or similar | Right-click the object > Edit as JSON |
+| Edit one complex property | Right-click its row > Edit as JSON |
 | Upload a trend log, view it and save it as CSV | Right-click the trend log > Upload trend log |
 | Set a device's clock from this computer | Right-click the device > Synchronise time |
 | Read and edit a BBMD's broadcast distribution table | Right-click the device > BBMD table (BDT) |
@@ -65,6 +68,13 @@ pick the network adapter before anything is sent. The wording is in `src/BacnetB
 The BACnet library does not pass on a BBMD's refusal, so a rejected registration looks the same as
 no devices answering.
 
+If a search finds nothing, a window lists things to check, based on the current settings.
+
+## Device web pages
+
+Port 80 is tried first, then 443, for three seconds each. The page opens in your normal web browser.
+A device behind a BACnet router usually has no IP address of its own, so the router's page opens instead.
+
 ## Settings for the tree
 
 - **Add tree details** (off by default): shows the default property, normally the name, beside every
@@ -74,6 +84,30 @@ no devices answering.
   out of service. If several apply, the first of these is shown.
   Colours are read when a device's objects are listed, and again for one object when its properties
   are read. They do not update by themselves.
+
+## Editing complex properties as JSON
+
+Schedules, calendars, notification classes, event enrolments, commands, loops, groups, trend logs,
+structured views and multi-state objects have properties made of several parts. **Edit as JSON** shows
+them together as text:
+
+```
+"monday": [ { "time": "06:30:00", "value": { "real": 21.5 } }, { "time": "18:00:00", "value": null } ]
+```
+
+- The text is checked as you type. A mistake is described with its line or its place, and **Write to
+  Device** stays off until it is put right. **Revert** goes back to the values last read.
+- Only properties you changed are written. They are then read back and compared.
+- Values that can be of any type keep it beside them, as in `{ "real": 21.5 }` or `{ "enumerated": 1 }`.
+  `null` releases a schedule's output to its default.
+- `*` in a date or time means any. Dates can also use `odd` and `even` months, and `last`, `odd` and
+  `even` days.
+- A property with a structure the program does not know is shown tag by tag, as in `{ "[2]": "0A" }`.
+  If it could not be written back exactly as it was read, it is not offered for editing.
+- Writes are not segmented. An array too big for one message is written entry by entry, so a failure
+  part-way leaves the earlier entries changed. The window says so if that happens.
+
+The structures are defined in `src/BacnetBrowser.Core/Shapes.cs`.
 
 ## Trend logs
 

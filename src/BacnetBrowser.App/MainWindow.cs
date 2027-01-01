@@ -19,6 +19,7 @@ public sealed class MainWindow : Window
 {
     private readonly MainViewModel _vm;
     private readonly string _namesPath;
+    private bool _advising;
     private readonly TreeView _tree;
     private readonly WindowLayout _layout = WindowLayout.Load();
     private readonly Grid _body;
@@ -48,7 +49,16 @@ public sealed class MainWindow : Window
         var properties = BuildProperties();
         Grid.SetColumn(splitter, 1);
         Grid.SetColumn(properties, 2);
-        _body.Children.AddRange([_tree, splitter, properties]);
+        var hint = new TextBlock
+        {
+            Text = "No devices yet.\nPress Ctrl+W, or right-click here, to send a Who-Is.",
+            TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, Opacity = 0.6,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(20),
+            IsHitTestVisible = false,
+            IsVisible = _vm.Networks.Count == 0,
+        };
+        _vm.Networks.CollectionChanged += (_, _) => hint.IsVisible = _vm.Networks.Count == 0;
+        _body.Children.AddRange([_tree, hint, splitter, properties]);
 
         var menu = BuildMenu();
         var status = BuildStatusBar();
@@ -69,6 +79,7 @@ public sealed class MainWindow : Window
             if (_vm.Settings.Interface.Length == 0) await ShowSettingsAsync();
             else _vm.Connect();
         };
+        _vm.NothingFound += ShowAdvice;
         Closing += (_, _) => SaveLayout();
         Closed += (_, _) => _vm.Dispose();
     }
@@ -183,10 +194,13 @@ public sealed class MainWindow : Window
     {
         var menu = new ContextMenu();
         menu.Items.Add(Item(node.Kind == NodeKind.Device ? "Read objects again" : "Read properties", () => _vm.OpenAsync(node, reload: true)));
+        if (MainViewModel.HasStructure(node))
+            menu.Items.Add(Item("Edit as JSON...", () => { ShowJson(_vm.CreateStructureEditor(node)); return Task.CompletedTask; }));
         if (MainViewModel.IsTrendLog(node))
             menu.Items.Add(Item("Upload trend log...", () => { ShowTrendLog(node); return Task.CompletedTask; }));
         if (node.ObjectId.type == BacnetObjectTypes.OBJECT_DEVICE)
         {
+            menu.Items.Add(Item("Open web page", () => OpenWebPageAsync(node)));
             menu.Items.Add(Item("Synchronise time...", () => SynchroniseTimeAsync(node)));
             menu.Items.Add(Item("BBMD table (BDT)...", () => { ShowBdt(node); return Task.CompletedTask; }));
             menu.Items.Add(Item("Export EDE...", () => ExportEdeAsync(node)));
@@ -267,7 +281,14 @@ public sealed class MainWindow : Window
             e.Handled = true;
             var refresh = Item("Refresh values", _vm.RefreshPropertiesAsync);
             refresh.IsEnabled = _vm.CanRefreshProperties;
-            new ContextMenu { Items = { refresh } }.Open(panel);
+            var menu = new ContextMenu { Items = { refresh } };
+            if (e.Source is StyledElement { DataContext: PropertyRow row })
+            {
+                list.SelectedItem = row;
+                menu.Items.Add(Item("Write property...", () => WriteAsync(row)));
+                if (_vm.IsComplex(row)) menu.Items.Add(Item("Edit as JSON...", () => { ShowJson(_vm.CreateStructureEditor(row)); return Task.CompletedTask; }));
+            }
+            menu.Open(panel);
         };
         return panel;
     }
@@ -317,6 +338,28 @@ public sealed class MainWindow : Window
     private void ShowTrendLog(TreeNode node)
     {
         if (_vm.CreateTrendLogReader(node) is { } read) new TrendLogWindow(node.Title, read).Show(this);
+    }
+
+    private void ShowJson(StructureEditor? editor)
+    {
+        if (editor is not null) new JsonWindow(editor).Show(this);
+    }
+
+    private async Task OpenWebPageAsync(TreeNode node)
+    {
+        if (await _vm.FindWebPageAsync(node) is { } page && !await Launcher.LaunchUriAsync(page))
+            _vm.Notify($"The web browser could not be started. The page is {page}");
+    }
+
+    private async void ShowAdvice(DiscoveryAdvice advice, uint? instance)
+    {
+        // Nothing to show it on, or the person has already moved on to a dialog such as Settings.
+        if (_advising || !IsVisible || OwnedWindows.OfType<FormWindow>().Any()) return;
+        _advising = true;
+        var choice = await new NoReplyWindow(advice).ShowDialog<NoReplyChoice>(this);
+        _advising = false;
+        if (choice == NoReplyChoice.Settings) await ShowSettingsAsync();
+        else if (choice == NoReplyChoice.TryAgain) await _vm.DiscoverAsync(instance);
     }
 
     private void ShowBdt(TreeNode node)

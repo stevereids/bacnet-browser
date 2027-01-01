@@ -39,7 +39,7 @@ internal static class LogBufferDecoder
     public static List<byte[]> Split(byte[] data)
     {
         var records = new List<byte[]>();
-        var reader = new Reader(data);
+        var reader = new TagReader(data);
         while (!reader.AtEnd)
         {
             var start = reader.Position;
@@ -53,10 +53,10 @@ internal static class LogBufferDecoder
 
     public static TrendRecord Decode(byte[] record, int number, bool multiple, int columns)
     {
-        var reader = new Reader(record);
+        var reader = new TagReader(record);
         reader.Open(0);
-        var date = reader.Take(reader.Header().Length);
-        var time = reader.Take(reader.Header().Length);
+        var date = reader.Take(reader.Header());
+        var time = reader.Take(reader.Header());
         reader.Close(0);
 
         var values = Enumerable.Repeat("", columns).ToArray();
@@ -68,7 +68,7 @@ internal static class LogBufferDecoder
 
         if (!reader.AtEnd)
         {
-            var bits = Bits(reader.Take(reader.Header().Length));
+            var bits = Bits(reader.Take(reader.Header()));
             string[] names = ["in alarm", "fault", "overridden", "out of service"];
             notes.AddRange(names.Where((_, i) => i < bits.Length && bits[i] == '1'));
         }
@@ -76,24 +76,24 @@ internal static class LogBufferDecoder
     }
 
     // log-datum of a Trend Log: status, boolean, real, enumerated, unsigned, signed, bitstring, null, failure, time-change, any
-    private static void DecodeSingle(Reader reader, string[] values, List<string> notes)
+    private static void DecodeSingle(TagReader reader, string[] values, List<string> notes)
     {
         var tag = reader.Peek();
         switch (tag.Number)
         {
-            case 0: notes.Add(LogStatus(reader.Take(reader.Header().Length))); break;
-            case 9: notes.Add(ClockChange(reader.Take(reader.Header().Length))); break;
+            case 0: notes.Add(LogStatus(reader.Take(reader.Header()))); break;
+            case 9: notes.Add(ClockChange(reader.Take(reader.Header()))); break;
             default: values[0] = Datum(reader, tag.Number - 1); break;
         }
     }
 
     // log-data of a Trend Log Multiple: status, a list of values, or time-change
-    private static void DecodeMultiple(Reader reader, string[] values, List<string> notes)
+    private static void DecodeMultiple(TagReader reader, string[] values, List<string> notes)
     {
         switch (reader.Peek().Number)
         {
-            case 0: notes.Add(LogStatus(reader.Take(reader.Header().Length))); break;
-            case 2: notes.Add(ClockChange(reader.Take(reader.Header().Length))); break;
+            case 0: notes.Add(LogStatus(reader.Take(reader.Header()))); break;
+            case 2: notes.Add(ClockChange(reader.Take(reader.Header()))); break;
             default:
                 reader.Open(1);
                 for (var i = 0; !reader.IsClosing(1); i++)
@@ -107,15 +107,15 @@ internal static class LogBufferDecoder
     }
 
     /// <summary>boolean 0, real 1, enumerated 2, unsigned 3, signed 4, bitstring 5, null 6, failure 7, any 8.</summary>
-    private static string Datum(Reader reader, int kind)
+    private static string Datum(TagReader reader, int kind)
     {
         var inv = CultureInfo.InvariantCulture;
         if (kind == 7)
         {
             var tag = reader.Peek().Number;
             reader.Open(tag);
-            var errorClass = Unsigned(reader.Take(reader.Header().Length));
-            var errorCode = Unsigned(reader.Take(reader.Header().Length));
+            var errorClass = Unsigned(reader.Take(reader.Header()));
+            var errorCode = Unsigned(reader.Take(reader.Header()));
             reader.Close(tag);
             return $"<{ValueText.ErrorText((BacnetErrorClasses)errorClass, (BacnetErrorCodes)errorCode)}>";
         }
@@ -125,7 +125,7 @@ internal static class LogBufferDecoder
             reader.Skip();
             return "0x" + Convert.ToHexString(reader.Slice(from));
         }
-        var data = reader.Take(reader.Header().Length);
+        var data = reader.Take(reader.Header());
         return kind switch
         {
             0 => data.Length > 0 && data[0] != 0 ? "TRUE" : "FALSE",
@@ -164,79 +164,4 @@ internal static class LogBufferDecoder
 
     private static string Bits(byte[] data) => data.Length < 1 ? "" : string.Concat(
         Enumerable.Range(0, Math.Max(0, (data.Length - 1) * 8 - data[0])).Select(i => (data[1 + i / 8] >> (7 - i % 8) & 1) == 1 ? '1' : '0'));
-
-    private readonly record struct Tag(int Number, bool Context, bool Opening, bool Closing, int Length);
-
-    private sealed class Reader(byte[] data)
-    {
-        public int Position { get; private set; }
-        public bool AtEnd => Position >= data.Length;
-
-        public Tag Peek()
-        {
-            var at = Position;
-            var tag = Header();
-            Position = at;
-            return tag;
-        }
-
-        public Tag Header()
-        {
-            var first = Next();
-            int number = first >> 4, length = first & 7;
-            var context = (first & 8) != 0;
-            if (number == 15) number = Next();
-            if (context && length is 6 or 7 && (first & 8) != 0) return new Tag(number, true, length == 6, length == 7, 0);
-            if (length == 5)
-            {
-                length = Next();
-                if (length == 254) length = Next() << 8 | Next();
-                else if (length == 255) throw new FormatException("Value too long");
-            }
-            if (!context && number == 1) length = 0; // an application boolean keeps its value in the tag
-            return new Tag(number, context, false, false, length);
-        }
-
-        public byte[] Take(int length)
-        {
-            if (Position + length > data.Length) throw new FormatException("Truncated record");
-            Position += length;
-            return data[(Position - length)..Position];
-        }
-
-        public byte[] Slice(int from) => data[from..Position];
-        public bool IsContext(int number) => Peek() is { Context: true, Opening: false, Closing: false } t && t.Number == number;
-        public bool IsClosing(int number) => Peek() is { Closing: true } t && t.Number == number;
-
-        public void Open(int number)
-        {
-            if (Header() is not { Opening: true } t || t.Number != number) throw new FormatException("Unexpected data in log record");
-        }
-
-        public void Close(int number)
-        {
-            if (Header() is not { Closing: true } t || t.Number != number) throw new FormatException("Unexpected data in log record");
-        }
-
-        public void SkipConstructed(int number)
-        {
-            if (Peek() is not { Opening: true } t || t.Number != number) throw new FormatException("Unexpected data in log record");
-            Skip();
-        }
-
-        /// <summary>Skips one value, including everything nested in it.</summary>
-        public void Skip()
-        {
-            var depth = 0;
-            do
-            {
-                var tag = Header();
-                if (tag.Opening) depth++;
-                else if (tag.Closing) depth--;
-                else Take(tag.Length);
-            } while (depth > 0);
-        }
-
-        private byte Next() => Position < data.Length ? data[Position++] : throw new FormatException("Truncated record");
-    }
 }
