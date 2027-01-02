@@ -1,5 +1,5 @@
-# Joins the BACnet/SC hub of bacnet-sim with bacnet-cli. Run by the build on Windows, whose TLS and key
-# storage differ from other systems. -Simulator is a copy of github.com/stevereids/bacnet-sim.
+# Joins the BACnet/SC hub of bacnet-sim with bacnet-cli. Run by the build on Windows, Linux and macOS,
+# which each have their own TLS and key storage. -Simulator is a copy of github.com/stevereids/bacnet-sim.
 param([Parameter(Mandatory)] [string] $Simulator, [Parameter(Mandatory)] [string] $Cli)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
@@ -33,8 +33,11 @@ try {
     & $cli --sc-hub wss://localhost:4443 --sc-cert "$certs/browser.pfx" --sc-pass $password --sc-ca "$certs/ca.cer" save
     $saved = Get-Content $settings -Raw
     if ($saved.Contains($password)) { throw 'The password was saved in plain text' }
-    if (-not ($saved | ConvertFrom-Json).ScPasswordProtected) { throw 'The password was not saved' }
-    Find 'PFX certificate with a saved password' @()
+    if ($IsWindows) {
+        if (-not ($saved | ConvertFrom-Json).ScPasswordProtected) { throw 'The password was not saved' }
+        Find 'PFX certificate with a saved password' @()
+    }
+    else { Find 'PFX certificate' @('--sc-pass', $password) } # only Windows keeps the password
 
     $refused = (& $cli --sc-hub wss://localhost:4443 --sc-ca "$certs/browser.crt" devices 2>&1 | Out-String)
     if ($refused -notmatch 'not in the CA certificate file') { throw "A hub from an unknown CA was not refused.`n$refused" }

@@ -1,4 +1,4 @@
-# Builds the Windows app on every push and pull request.
+# Builds the app for Windows, Linux and macOS on every push and pull request.
 # On main, publishes a GitHub release when <Version> in Directory.Build.props has no release yet.
 name: Build
 
@@ -13,8 +13,18 @@ permissions:
 
 jobs:
   build:
-    runs-on: windows-latest
-    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: win-x64, runner: windows-latest }
+          - { rid: linux-x64, runner: ubuntu-latest }
+          - { rid: linux-arm64, runner: ubuntu-24.04-arm }
+          - { rid: osx-arm64, runner: macos-latest }
+          - { rid: osx-x64, runner: macos-15-intel }
+    name: ${{ matrix.rid }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -43,18 +53,32 @@ jobs:
 
       - name: Check BACnet/SC against a hub
         shell: pwsh
-        run: tools/test-sc.ps1 -Simulator bacnet-sim -Cli tools/BacnetBrowser.Cli/bin/Release/net10.0/bacnet-cli.exe
+        run: tools/test-sc.ps1 -Simulator bacnet-sim -Cli tools/BacnetBrowser.Cli/bin/Release/net10.0/bacnet-cli${{ runner.os == 'Windows' && '.exe' || '' }}
+
+      - name: Check BACnet/IP broadcasts
+        if: runner.os != 'Windows'
+        run: python3 tools/test-broadcast.py tools/BacnetBrowser.Cli/bin/Release/net10.0/bacnet-cli
 
       - name: Publish BacnetBrowser.exe
+        if: runner.os == 'Windows'
         run: >
           dotnet publish src/BacnetBrowser.App -c Release -r win-x64 --self-contained
           -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
           -p:DebugType=embedded -o publish
 
+      - name: Package
+        if: runner.os != 'Windows'
+        run: bash tools/package.sh ${{ matrix.rid }} ${{ steps.version.outputs.version }}
+
       - name: Check third-party notices
-        run: python tools/check-notices.py
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} tools/check-notices.py
 
       - name: Check that the app opens
+        if: runner.os != 'Windows'
+        run: bash tools/test-opens.sh ${{ matrix.rid }}
+
+      - name: Check that the app opens
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $app = Start-Process publish/BacnetBrowser.exe -PassThru
@@ -71,19 +95,19 @@ jobs:
           "Window opened: $($app.MainWindowTitle)"
           Stop-Process -Id $app.Id
 
-      - name: Add licence files
+      - name: Collect the files to release
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          Copy-Item LICENSE publish/LICENSE.txt
-          Copy-Item THIRD-PARTY-NOTICES.txt publish/
+          New-Item -ItemType Directory dist | Out-Null
+          Copy-Item publish/BacnetBrowser.exe dist/
+          Copy-Item LICENSE dist/LICENSE.txt
+          Copy-Item THIRD-PARTY-NOTICES.txt dist/
 
       - uses: actions/upload-artifact@v7
         with:
-          name: BacnetBrowser-win-x64
-          path: |
-            publish/BacnetBrowser.exe
-            publish/LICENSE.txt
-            publish/THIRD-PARTY-NOTICES.txt
+          name: BacnetBrowser-${{ matrix.rid }}
+          path: dist/*
           if-no-files-found: error
 
   release:
@@ -111,7 +135,9 @@ jobs:
       - uses: actions/download-artifact@v8
         if: steps.existing.outputs.found != 'true'
         with:
-          name: BacnetBrowser-win-x64
+          pattern: BacnetBrowser-*
+          merge-multiple: true
+          path: dist
 
       - name: Publish release
         if: steps.existing.outputs.found != 'true'
@@ -119,5 +145,5 @@ jobs:
           # Versions below 1.0 are marked as pre-releases.
           flags=()
           case "$TAG" in v0.*|*-*) flags+=(--prerelease) ;; esac
-          gh release create "$TAG" BacnetBrowser.exe LICENSE.txt THIRD-PARTY-NOTICES.txt --target "$GITHUB_SHA" \
+          gh release create "$TAG" dist/* --target "$GITHUB_SHA" \
             --title "BACnet Browser $TAG" --generate-notes "${flags[@]}"
