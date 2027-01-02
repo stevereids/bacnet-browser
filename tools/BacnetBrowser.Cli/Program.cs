@@ -12,7 +12,11 @@ const string usage = """
     bacnet-cli [options] ede     <device> <file.csv>      export a device as EDE
     bacnet-cli [options] time    <device> [utc]           send this computer's time
 
+    bacnet-cli [options] save                             keep these options as the program's settings
+
     Options: --interface <ip>  --bbmd <ip[:port]>  --port <port>  --timeout <ms>  --wait <ms>  --properties <file>
+    BACnet/SC: --sc-hub <wss://host:port>  --sc-failover <wss://host:port>  --sc-cert <file>  --sc-key <file>
+               --sc-pass <password>  --sc-ca <file>
     Without options, the settings saved by BACnet Browser are used.
     --interface selects port 47808 and --bbmd selects port 0, unless --port comes after them.
     Example: bacnet-cli write 1010 1:1 85 real 7.04 8
@@ -28,21 +32,36 @@ try
     {
         switch (args[i])
         {
-            case "--interface": settings.Interface = args[++i]; settings.ForeignDevice = ""; settings.Port = BrowserSettings.StandardPort; break;
+            case "--interface": settings.Interface = args[++i]; settings.SecureConnect = false; settings.ForeignDevice = ""; settings.Port = BrowserSettings.StandardPort; break;
             case "--properties": names = PropertyNames.Load(args[++i]); break;
             case "--port": settings.Port = int.Parse(args[++i]); break;
             case "--timeout": settings.ApduTimeout = int.Parse(args[++i]); break;
             case "--wait": wait = int.Parse(args[++i]); break;
             case "--bbmd":
                 var parts = args[++i].Split(':');
+                settings.SecureConnect = false;
                 settings.ForeignDevice = parts[0];
                 settings.Port = 0;
                 if (parts.Length > 1) settings.BbmdPort = int.Parse(parts[1]);
                 break;
+            case "--sc-hub": settings.ScHub = args[++i]; settings.SecureConnect = true; break;
+            case "--sc-failover": settings.ScFailoverHub = args[++i]; break;
+            case "--sc-cert": settings.ScCertificate = Path.GetFullPath(args[++i]); break;
+            case "--sc-key": settings.ScPrivateKey = Path.GetFullPath(args[++i]); break;
+            case "--sc-pass": settings.ScPassword = args[++i]; break;
+            case "--sc-ca": settings.ScAuthority = Path.GetFullPath(args[++i]); break;
             default: words.Add(args[i]); break;
         }
     }
     if (words.Count == 0) { Console.WriteLine(usage); return 1; }
+
+    if (words[0] == "save")
+    {
+        if ((settings.Validate() ?? settings.CheckCertificates()) is { } wrong) throw new InvalidOperationException(wrong);
+        settings.Save();
+        Console.WriteLine($"Saved to {BrowserSettings.DefaultPath}");
+        return 0;
+    }
 
     names ??= File.Exists(PropertyNames.DefaultPath) ? PropertyNames.Load(PropertyNames.DefaultPath) : new PropertyNames();
     foreach (var problem in names.Problems) Console.Error.WriteLine($"Property names: {problem}");
@@ -52,6 +71,7 @@ try
     session.DeviceFound += d => { lock (devices) devices[d.Instance] = d; };
     session.NetworkFound += n => { lock (devices) networks.Add(n); };
     session.Start();
+    await session.ReadyAsync();
     Console.Error.WriteLine(session.Description);
     if (settings.UseForeignDevice) await Task.Delay(300); // let the BBMD accept the registration first
 

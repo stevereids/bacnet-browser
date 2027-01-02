@@ -7,14 +7,28 @@ public sealed record DeviceInfo(uint Instance, ushort Network, BacnetAddress Add
     BacnetSegmentations Segmentation, ushort VendorId)
 {
     public BacnetObjectId ObjectId => new(BacnetObjectTypes.OBJECT_DEVICE, Instance);
-    public string AddressText => Address.ToString(false);
+
+    /// <summary>The address in words: an IP address and port, a BACnet/SC virtual address, or an MS/TP number.</summary>
+    public string AddressText => Address.RoutedSource is { } own ? $"{Text(own)} via {Text(Address)}" : Text(Address);
+
+    /// <summary>True if it is on the BACnet/SC network itself, and so has no IP address we can know.</summary>
+    private bool IsSecureConnect => Address.type == BacnetAddressTypes.None;
+
+    private static string Text(BacnetAddress a) =>
+        a.adr.Length == 6 && (a.type == BacnetAddressTypes.None && !IsIp(a.adr)) ? Convert.ToHexString(a.adr) : a.ToString();
+
+    // Routed addresses come without their type, and both IP and BACnet/SC ones are six bytes. Random SC
+    // addresses are marked by the low half of their first byte, and IP ones normally end in a BACnet port.
+    private static bool IsIp(byte[] adr) => adr.Length == 6 && ((adr[0] & 15) != 2 || (adr[4] << 8 | adr[5]) is >= 47808 and <= 47823);
 
     /// <summary>
     /// The IP address to try for the device's web page. Behind a router, that is the device's own address
-    /// there if it has one, and otherwise the router's.
+    /// there if it has one, and otherwise the router's. Null if neither is known, as with BACnet/SC.
     /// </summary>
-    public (System.Net.IPAddress Address, bool IsRouter) WebAddress =>
-        Address.RoutedSource is { adr.Length: 6 } own ? (new(own.adr.AsSpan(0, 4)), false) : (new(Address.adr.AsSpan(0, 4)), Address.RoutedSource is not null);
+    public (System.Net.IPAddress Address, bool IsRouter)? WebAddress =>
+        Address.RoutedSource is { } own && IsIp(own.adr) ? (new(own.adr.AsSpan(0, 4)), false)
+        : IsSecureConnect ? null
+        : (new(Address.adr.AsSpan(0, 4)), Address.RoutedSource is not null);
 
     /// <summary>Where to look for this device's BBMD table, and a note if that needs explaining.</summary>
     public (string Address, string? Note) BbmdAddress
@@ -23,7 +37,7 @@ public sealed record DeviceInfo(uint Instance, ushort Network, BacnetAddress Add
         {
             if (Address.RoutedSource is not { } device) return (Address.ToString(), null);
             // Behind a router, a six-byte address is normally an IP address and port of the device's own.
-            return device.adr.Length == 6
+            return IsIp(device.adr)
                 ? (device.ToString(BacnetAddressTypes.IP), $"This device is on network {Network}, reached through the router at {Address}. This is the device's own address there, so it only answers if IP traffic can reach it.")
                 : (Address.ToString(), $"This device has no IP address of its own. The table is that of the router it is reached through, at {Address}.");
         }

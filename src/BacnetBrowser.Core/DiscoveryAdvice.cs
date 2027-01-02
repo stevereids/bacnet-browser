@@ -11,6 +11,8 @@ public sealed record DiscoveryAdvice(string Heading, string Summary, IReadOnlyLi
         var steps = new List<(string, string)>();
         void Step(string title, string text) => steps.Add((title, text));
 
+        if (s.SecureConnect) return ForSecureConnect(s, instance, routersAnswered, problem);
+
         if (problem is not null)
         {
             Step("Check the reason", problem);
@@ -57,6 +59,36 @@ public sealed record DiscoveryAdvice(string Heading, string Summary, IReadOnlyLi
         return new(
             instance is { } n ? $"Device {n} did not answer" : "No BACnet devices answered",
             routersAnswered ? "A router replied, but no devices did. Work through these steps, then try again." : "The request was sent, but nothing came back. Work through these steps, then try again.",
+            steps);
+    }
+
+    private static DiscoveryAdvice ForSecureConnect(BrowserSettings s, uint? instance, bool routersAnswered, string? problem)
+    {
+        var steps = new List<(string, string)>();
+        void Step(string title, string text) => steps.Add((title, text));
+
+        if (problem is not null)
+        {
+            Step("Check the reason", problem);
+            Step("Hub address", $"The primary hub is set to {s.ScHub}. Check the name or IP address and the port with whoever looks after the hub.");
+            Step("Firewall", "BACnet/SC uses one outgoing TCP connection. Any firewall between this PC and the hub must allow it on the hub's port.");
+            Step("This program's certificate", "The hub must trust the CA that issued it. If the hub keeps a list of permitted nodes, this PC may need adding. The hub's own log usually says why it refused.");
+            Step("CA certificate", "The CA certificate file must hold the CA that issued the hub's certificate. Ask for the site's BACnet/SC CA certificate if you are not sure.");
+            Step("Clocks", "Certificates are only valid between certain dates, so check the time on this PC and on the hub.");
+            Step("Windows version", "BACnet/SC needs TLS 1.3, which Windows provides from Windows 11 and Windows Server 2022.");
+            return new("Not connected to the BACnet/SC hub", "No search was sent, because the program could not join the hub. Work through these steps, then try again.", steps);
+        }
+
+        if (instance is { } wanted)
+            Step("Check the device instance", $"Make sure {wanted} is right, and that the device is switched on. Send Who-Is without a number to see what else is there.");
+        if (routersAnswered)
+            Step("Check the networks behind the router", "A BACnet router answered, but the devices behind it did not. Check that they are powered, and that the router's own ports are set up and wired correctly.");
+        Step("Are the devices on this hub?", "Your connection to the hub works. Check in the hub's own status page or log that the devices are connected to it too, and not to a different hub.");
+        Step("Failover hub", "If the devices have moved to the failover hub while this program is on the primary, or the other way round, they cannot see each other. The left of the status bar shows which one you are on.");
+        Step("Devices on BACnet/IP or MS/TP", "These can only be reached through a BACnet router that is also connected to the hub. Without one, set Connection to BACnet/IP instead.");
+        return new(
+            instance is { } n ? $"Device {n} did not answer" : "No BACnet devices answered",
+            "The hub accepted this program and the request was sent, but nothing came back. Work through these steps, then try again.",
             steps);
     }
 }

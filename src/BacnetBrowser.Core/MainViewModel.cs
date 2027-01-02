@@ -80,6 +80,7 @@ public sealed class MainViewModel(BrowserSettings settings, PropertyNames names,
         var session = new BacnetSession(Settings, names);
         session.DeviceFound += d => post(() => { if (_session == session) { _replies++; AddDevice(d); } });
         session.NetworkFound += n => post(() => { if (_session == session) { _routersAnswered = true; NetworkNode(n); } });
+        session.DescriptionChanged += () => post(() => { if (_session == session) Connection = session.Description; });
         try
         {
             session.Start();
@@ -135,6 +136,14 @@ public sealed class MainViewModel(BrowserSettings settings, PropertyNames names,
         var ct = _sessionCts.Token;
         try
         {
+            if (Settings.SecureConnect) Status = "Waiting for the BACnet/SC hub...";
+            try { await session.ReadyAsync(ct); }
+            catch (InvalidOperationException e)
+            {
+                Status = e.Message;
+                Advise(instance, e.Message);
+                return;
+            }
             session.Discover(instance, instance);
             Status = instance is null ? "Who-Is sent" : $"Who-Is sent for device {instance}";
             // Long enough for a reply to come back through a BBMD and a router.
@@ -145,7 +154,8 @@ public sealed class MainViewModel(BrowserSettings settings, PropertyNames names,
             else if (devices.Count > 0)
                 Status = $"{devices.Count} device{(devices.Count == 1 ? "" : "s")} found";
             else
-                Status = Settings.UseForeignDevice
+                Status = Settings.SecureConnect ? "No devices answered through the BACnet/SC hub."
+                    : Settings.UseForeignDevice
                     ? $"No devices answered. Check that the BBMD at {Settings.ForeignDevice} accepts foreign devices."
                     : "No devices answered. Check the interface in Settings.";
             // Judged on this search alone: devices still listed from an earlier one may have gone.
@@ -301,7 +311,11 @@ public sealed class MainViewModel(BrowserSettings settings, PropertyNames names,
     public async Task<Uri?> FindWebPageAsync(TreeNode node)
     {
         var instance = node.Device!.Instance;
-        var (address, isRouter) = node.Device.WebAddress;
+        if (node.Device.WebAddress is not var (address, isRouter))
+        {
+            Status = $"Device {instance} is on BACnet/SC, which does not reveal its IP address, so its web page cannot be found";
+            return null;
+        }
         var whose = isRouter ? $"the router for device {instance}" : $"device {instance}";
         Status = $"Looking for the web page of {whose} at {address}...";
         try

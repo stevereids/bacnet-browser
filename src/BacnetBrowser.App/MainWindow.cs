@@ -76,7 +76,7 @@ public sealed class MainWindow : Window
                 Disclaimer.Accept();
             }
             // First run: let the user choose the adapter before anything is sent.
-            if (_vm.Settings.Interface.Length == 0) await ShowSettingsAsync();
+            if (_vm.Settings is { SecureConnect: false, Interface.Length: 0 }) await ShowSettingsAsync();
             else _vm.Connect();
         };
         _vm.NothingFound += ShowAdvice;
@@ -202,7 +202,8 @@ public sealed class MainWindow : Window
         {
             menu.Items.Add(Item("Open web page", () => OpenWebPageAsync(node)));
             menu.Items.Add(Item("Synchronise time...", () => SynchroniseTimeAsync(node)));
-            menu.Items.Add(Item("BBMD table (BDT)...", () => { ShowBdt(node); return Task.CompletedTask; }));
+            if (!_vm.Settings.SecureConnect) // it is read straight over BACnet/IP
+                menu.Items.Add(Item("BBMD table (BDT)...", () => { ShowBdt(node); return Task.CompletedTask; }));
             menu.Items.Add(Item("Export EDE...", () => ExportEdeAsync(node)));
         }
         return menu;

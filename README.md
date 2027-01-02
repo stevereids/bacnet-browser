@@ -57,7 +57,7 @@ Use `osx-arm64` or `linux-x64` in place of `win-x64` for the other systems.
 The first start shows a disclaimer that has to be agreed to once, then opens Settings so that you can
 pick the network adapter before anything is sent. The wording is in `src/BacnetBrowser.Core/Disclaimer.cs`.
 
-## Connection modes
+## Connecting over BACnet/IP
 
 - **Normal broadcast** (Foreign device empty): Port, normally 47808, is used for broadcast, unicast
   and listening. If another program has the port to itself, the status bar says so.
@@ -67,6 +67,33 @@ pick the network adapter before anything is sent. The wording is in `src/BacnetB
 
 The BACnet library does not pass on a BBMD's refusal, so a rejected registration looks the same as
 no devices answering.
+
+## Connecting over BACnet/SC
+
+Set **Connection** to BACnet/SC in Settings. The browser then joins the site's BACnet Secure Connect
+network as a node, and shows devices on the hub and behind any routers connected to it.
+
+| Setting | What to enter |
+|---|---|
+| Primary hub | The hub's address, such as `wss://hub.example:4443` |
+| Failover hub | The second hub's address, if the site has one |
+| Certificate | This program's own certificate: `.pfx` or `.p12`, or `.pem`, `.crt` or `.cer` |
+| Private key | The PEM key file. Leave empty for `.pfx` and `.p12`, which include it |
+| Password | The password of the certificate or key file, if it has one |
+| CA certificate | The certificate of the CA that issued the hub's certificate |
+
+- The site's BACnet/SC administrator issues the certificate. To try it with
+  [bacnet-sim](https://github.com/stevereids/bacnet-sim), `--sc-make-node browser` creates one.
+- TLS 1.3 is required by the standard. Windows provides it from Windows 11 and Windows Server 2022.
+- If the primary hub is lost, the failover hub is used, and the primary is tried again every minute.
+- The hub's certificate must come from a CA in the CA certificate file and be in date. Its name is not
+  compared with the address, and revocation lists are not checked.
+- The password is saved encrypted for the current Windows user. On other systems it is not saved.
+- All traffic goes through the hub. Direct connections between nodes are optional and not supported.
+- BACnet/SC does not reveal a device's IP address, so **Open web page** only works for devices behind a
+  router to BACnet/IP. The BBMD table option is left out.
+
+## When nothing answers
 
 If a search finds nothing, a window lists things to check, based on the current settings.
 
@@ -185,8 +212,8 @@ Font sizes, row spacing and table styling are together in `src/BacnetBrowser.App
 | `src/BacnetBrowser.App` | Avalonia windows only |
 | `tools/BacnetBrowser.Cli` | The same engine from the command line. Run it with no arguments for help |
 
-`BacnetSession` works with any `IBacnetTransport`. BACnet/SC would be a new transport beside
-`BrowserIpTransport`, plus its own discovery path where the BBMD calls are now.
+`BacnetSession` works with any `IBacnetTransport`. `BrowserIpTransport` is BACnet/IP and `ScTransport`
+is BACnet/SC. The build joins a BACnet/SC hub on Windows to check it, using `tools/test-sc.ps1`.
 
 ## Licence
 

@@ -7,8 +7,8 @@ using System.Net.Sockets;
 namespace BacnetBrowser.Core;
 
 /// <summary>
-/// Everything the browser does on the network. It knows nothing about the user interface, and only the
-/// transport it opens is specific to BACnet/IP, so BACnet/SC can be added as another IBacnetTransport.
+/// Everything the browser does on the network, over BACnet/IP or BACnet/SC. It knows nothing about the
+/// user interface.
 /// Events are raised on background threads.
 /// </summary>
 public sealed class BacnetSession : IDisposable
@@ -35,6 +35,17 @@ public sealed class BacnetSession : IDisposable
     /// <summary>One-line description of how the session is connected.</summary>
     public string Description { get; private set; } = "Not connected";
 
+    /// <summary>Raised when <see cref="Description"/> changes after starting, which only BACnet/SC does.</summary>
+    public event Action? DescriptionChanged;
+
+    /// <summary>
+    /// Waits until messages can be sent. BACnet/IP is ready as soon as it has started, while BACnet/SC
+    /// first has to be accepted by a hub.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">There is no connection. The message says why.</exception>
+    public Task ReadyAsync(CancellationToken ct = default) =>
+        Client.Transport is ScTransport sc ? sc.WaitUntilConnectedAsync(ct) : Task.CompletedTask;
+
     private BacnetClient Client => _client ?? throw new InvalidOperationException("The BACnet session is not running.");
 
     // ---- start and stop ----
@@ -42,6 +53,15 @@ public sealed class BacnetSession : IDisposable
     public void Start()
     {
         if (_settings.Validate() is { } problem) throw new InvalidOperationException(problem);
+
+        if (_settings.SecureConnect)
+        {
+            var transport = new ScTransport(_settings);
+            transport.StateChanged += text => { Description = text; DescriptionChanged?.Invoke(); };
+            Description = "BACnet/SC, connecting...";
+            Open(transport);
+            return;
+        }
 
         var ip = _settings.Interface.Length > 0
             ? _settings.Interface
@@ -362,7 +382,7 @@ public sealed class BacnetSession : IDisposable
 
     // ---- BBMD ----
 
-    public BbmdClient CreateBbmdClient() => new(_localIp, _settings.ApduTimeout);
+    public BbmdClient? CreateBbmdClient() => _settings.SecureConnect ? null : new(_localIp, _settings.ApduTimeout);
 
     // ---- time ----
 

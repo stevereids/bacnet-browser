@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using BacnetBrowser.Core;
 
@@ -13,6 +14,7 @@ namespace BacnetBrowser.Desktop;
 public abstract class FormWindow : Window
 {
     private readonly StackPanel _fields = new() { Spacing = 8 };
+    private StackPanel? _section;
     private readonly TextBlock _message = new() { TextWrapping = TextWrapping.Wrap, Foreground = Brushes.IndianRed, IsVisible = false };
 
     protected FormWindow(string title, double width)
@@ -32,12 +34,22 @@ public abstract class FormWindow : Window
         Grid.SetColumn(control, 1);
         row.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
         row.Children.Add(control);
-        _fields.Children.Add(row);
+        Add(row);
         return control;
     }
 
+    /// <summary>Starts a group that the fields after it belong to, so that they can be shown or hidden together.</summary>
+    protected StackPanel Section()
+    {
+        _section = new StackPanel { Spacing = _fields.Spacing };
+        _fields.Children.Add(_section);
+        return _section;
+    }
+
+    private void Add(Control control) => (_section ?? _fields).Children.Add(control);
+
     protected void Note(string text) =>
-        _fields.Children.Add(new TextBlock { Text = text, Opacity = 0.7, FontSize = Look.SmallFontSize, TextWrapping = TextWrapping.Wrap });
+        Add(new TextBlock { Text = text, Opacity = 0.7, FontSize = Look.SmallFontSize, TextWrapping = TextWrapping.Wrap });
 
     protected void Finish(Button action, bool canCancel = true)
     {
@@ -122,13 +134,32 @@ public sealed class DisclaimerWindow : Window
 
 public sealed class SettingsWindow : FormWindow
 {
-    public SettingsWindow(BrowserSettings current) : base("Settings", 400)
+    public SettingsWindow(BrowserSettings current) : base("Settings", 480)
     {
+        var kind = Field("Connection", new ComboBox { ItemsSource = new[] { "BACnet/IP", "BACnet/SC" }, SelectedIndex = current.SecureConnect ? 1 : 0 });
+
+        var ip = Section();
         var addresses = BrowserSettings.LocalAddresses();
         var adapter = Field("Interface", new ComboBox { ItemsSource = addresses });
         adapter.SelectedIndex = Math.Max(0, addresses.ToList().IndexOf(current.Interface));
         var port = Field("Port", Box(current.Port));
         ToolTip.SetTip(port, "UDP port for broadcast, unicast and listening. Use 0 (any free port) with a foreign device.");
+        Note("To connect as a foreign device, enter the BBMD address and set Port to 0. Leave the address empty for normal broadcasts.");
+        var foreign = Field("Foreign device", new TextBox { Text = current.ForeignDevice, PlaceholderText = "BBMD address" });
+        var bbmdPort = Field("BBMD port", Box(current.BbmdPort));
+        var ttl = Field("TTL (s)", Box(current.Ttl));
+
+        var sc = Section();
+        var hub = Field("Primary hub", new TextBox { Text = current.ScHub, PlaceholderText = "wss://hub.example:4443" });
+        var failover = Field("Failover hub", new TextBox { Text = current.ScFailoverHub, PlaceholderText = "Optional" });
+        Note("The certificates come from whoever runs the site's BACnet/SC network. A .pfx or .p12 file includes the private key. Other types need it in a separate file.");
+        var certificate = FileField("Certificate", current.ScCertificate, "This program's certificate", "*.pfx", "*.p12", "*.pem", "*.crt", "*.cer");
+        var key = FileField("Private key", current.ScPrivateKey, "Not needed for .pfx or .p12", "*.key", "*.pem");
+        var password = Field("Password", new TextBox { Text = current.ScPassword, PasswordChar = '\u2022', PlaceholderText = "If the file has one" });
+        ToolTip.SetTip(password, OperatingSystem.IsWindows() ? "Saved encrypted, for your Windows account on this PC only." : "Not saved on this system, so it has to be entered again each time.");
+        var authority = FileField("CA certificate", current.ScAuthority, "Issuer of the hub's certificate", "*.pem", "*.crt", "*.cer");
+
+        Section();
         var timeout = Field("APDU timeout (ms)", Box(current.ApduTimeout));
         var property = Field("Default property", Box(current.DefaultProperty));
         ToolTip.SetTip(property, "Property shown beside each tree item. 77 is the object name.");
@@ -137,28 +168,39 @@ public sealed class SettingsWindow : FormWindow
         var colours = Field("Colourise status", new CheckBox { IsChecked = current.ColouriseStatus });
         ToolTip.SetTip(colours, "Tree text: blue for fault, orange for overridden or commanded at priority 8, red for in alarm, magenta for out of service. If several apply, the first of these is shown.");
 
-        Note("To connect as a foreign device, enter the BBMD address and set Port to 0. Leave the address empty for normal broadcasts.");
-        var foreign = Field("Foreign device", new TextBox { Text = current.ForeignDevice, PlaceholderText = "BBMD address" });
-        var bbmdPort = Field("BBMD port", Box(current.BbmdPort));
-        var ttl = Field("TTL (s)", Box(current.Ttl));
+        void ShowSections() => (ip.IsVisible, sc.IsVisible) = (kind.SelectedIndex == 0, kind.SelectedIndex == 1);
+        kind.SelectionChanged += (_, _) => { ShowSections(); ShowMessage(null); };
+        ShowSections();
 
         var save = new Button { Content = "Save" };
         save.Click += (_, _) =>
         {
-            if (adapter.SelectedItem is not string address) { ShowMessage("No network adapter was found."); return; }
-            var settings = new BrowserSettings
+            var settings = current.Clone();
+            settings.SecureConnect = kind.SelectedIndex == 1;
+            settings.ApduTimeout = Number(timeout);
+            settings.DefaultProperty = Number(property);
+            settings.AddTreeDetails = details.IsChecked == true;
+            settings.ColouriseStatus = colours.IsChecked == true;
+            if (adapter.SelectedItem is string address) settings.Interface = address;
+            else if (!settings.SecureConnect) { ShowMessage("No network adapter was found."); return; }
+            // The hidden half keeps what it had, so switching back and forth loses nothing.
+            if (settings.SecureConnect)
             {
-                Interface = address,
-                Port = Number(port),
-                ApduTimeout = Number(timeout),
-                DefaultProperty = Number(property),
-                AddTreeDetails = details.IsChecked == true,
-                ColouriseStatus = colours.IsChecked == true,
-                ForeignDevice = foreign.Text?.Trim() ?? "",
-                BbmdPort = Number(bbmdPort),
-                Ttl = Number(ttl),
-            };
-            if (settings.Validate() is { } problem) { ShowMessage(problem); return; }
+                settings.ScHub = HubAddress(hub);
+                settings.ScFailoverHub = HubAddress(failover);
+                settings.ScCertificate = Trimmed(certificate);
+                settings.ScPrivateKey = Trimmed(key);
+                settings.ScPassword = password.Text ?? "";
+                settings.ScAuthority = Trimmed(authority);
+            }
+            else
+            {
+                settings.Port = Number(port);
+                settings.ForeignDevice = Trimmed(foreign);
+                settings.BbmdPort = Number(bbmdPort);
+                settings.Ttl = Number(ttl);
+            }
+            if ((settings.Validate() ?? settings.CheckCertificates()) is { } problem) { ShowMessage(problem); return; }
             try { settings.Save(); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { ShowMessage($"The settings could not be saved. {e.Message}"); return; }
             Close(settings);
@@ -166,7 +208,30 @@ public sealed class SettingsWindow : FormWindow
         Finish(save);
     }
 
+    private static string Trimmed(TextBox box) => box.Text?.Trim() ?? "";
+
+    private static string HubAddress(TextBox box) =>
+        Trimmed(box) is { Length: > 0 } text && !text.Contains("://", StringComparison.Ordinal) ? "wss://" + text : Trimmed(box);
+
     private static TextBox Box(int value) => new() { Text = value.ToString(CultureInfo.InvariantCulture) };
+
+    private TextBox FileField(string label, string path, string hint, params string[] patterns)
+    {
+        var box = new TextBox { Text = path, PlaceholderText = hint };
+        var browse = new Button { Content = "Browse...", Margin = new Thickness(6, 0, 0, 0) };
+        browse.Click += async (_, _) =>
+        {
+            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = label,
+                FileTypeFilter = [new FilePickerFileType(label) { Patterns = patterns }, FilePickerFileTypes.All],
+            });
+            if (files.Count > 0 && files[0].TryGetLocalPath() is { } chosen) box.Text = chosen;
+        };
+        DockPanel.SetDock(browse, Dock.Right);
+        Field(label, new DockPanel { Children = { browse, box } });
+        return box;
+    }
 }
 
 public sealed class FindDeviceWindow : FormWindow

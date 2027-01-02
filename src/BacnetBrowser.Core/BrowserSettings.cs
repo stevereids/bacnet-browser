@@ -40,8 +40,28 @@ public sealed class BrowserSettings
     public int BbmdPort { get; set; } = 47808;
     public int Ttl { get; set; } = 360;
 
+    /// <summary>True for BACnet/SC. Everything above about ports and BBMDs is then unused.</summary>
+    public bool SecureConnect { get; set; }
+
+    /// <summary>The hubs' addresses, as in wss://hub.example:4443. The failover hub is optional.</summary>
+    public string ScHub { get; set; } = "";
+    public string ScFailoverHub { get; set; } = "";
+
+    /// <summary>This program's certificate: a .pfx or .p12 with its key, or a .pem, .crt or .cer with the key in <see cref="ScPrivateKey"/>.</summary>
+    public string ScCertificate { get; set; } = "";
+    public string ScPrivateKey { get; set; } = "";
+
+    /// <summary>Certificates of the authorities that issue the site's hub certificates.</summary>
+    public string ScAuthority { get; set; } = "";
+
     [JsonIgnore]
-    public bool UseForeignDevice => !string.IsNullOrWhiteSpace(ForeignDevice);
+    public string ScPassword { get; set; } = "";
+
+    /// <summary>How the password is saved.</summary>
+    public string ScPasswordProtected { get => Secret.Protect(ScPassword); set => ScPassword = Secret.Unprotect(value ?? ""); }
+
+    [JsonIgnore]
+    public bool UseForeignDevice => !SecureConnect && !string.IsNullOrWhiteSpace(ForeignDevice);
 
     public BrowserSettings Clone() => (BrowserSettings)MemberwiseClone();
 
@@ -52,6 +72,13 @@ public sealed class BrowserSettings
         if (Port is < 0 or > 65535) return "Port must be between 0 and 65535.";
         if (ApduTimeout is < 100 or > 60000) return "APDU timeout must be between 100 and 60000 ms.";
         if (DefaultProperty is < 0 or > 4194303) return "Default property must be between 0 and 4194303.";
+        if (SecureConnect)
+        {
+            if (!IsHub(ScHub)) return "Primary hub must be an address such as wss://hub.example:4443.";
+            if (ScFailoverHub.Length > 0 && !IsHub(ScFailoverHub)) return "Failover hub must be an address such as wss://hub.example:4443, or empty.";
+            if (ScCertificate.Length == 0) return "Choose this program's certificate file.";
+            if (ScAuthority.Length == 0) return "Choose the CA certificate file.";
+        }
         if (UseForeignDevice)
         {
             if (!IsIPv4(ForeignDevice)) return "Foreign device must be the BBMD's IPv4 address.";
@@ -60,6 +87,16 @@ public sealed class BrowserSettings
             if (Ttl is < 10 or > 32767) return "TTL must be between 10 and 32767 seconds.";
         }
         return null;
+    }
+
+    private static bool IsHub(string text) => Uri.TryCreate(text, UriKind.Absolute, out var u) && u.Scheme == "wss" && u.Host.Length > 0;
+
+    /// <summary>Tries the certificate files, so that a mistake shows up before the settings are saved.</summary>
+    public string? CheckCertificates()
+    {
+        if (!SecureConnect) return null;
+        try { ScCredentials.Load(this).Dispose(); return null; }
+        catch (InvalidOperationException e) { return e.Message; }
     }
 
     private static bool IsIPv4(string text) =>

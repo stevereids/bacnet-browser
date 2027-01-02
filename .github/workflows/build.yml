@@ -35,6 +35,16 @@ jobs:
       - name: Build everything
         run: dotnet build BacnetBrowser.slnx -c Release
 
+      - uses: actions/checkout@v7
+        with:
+          repository: stevereids/bacnet-sim
+          ref: 290fd9b77aad5ef6785c19b1109b48dc4e49531c
+          path: bacnet-sim
+
+      - name: Check BACnet/SC against a hub
+        shell: pwsh
+        run: tools/test-sc.ps1 -Simulator bacnet-sim -Cli tools/BacnetBrowser.Cli/bin/Release/net10.0/bacnet-cli.exe
+
       - name: Publish BacnetBrowser.exe
         run: >
           dotnet publish src/BacnetBrowser.App -c Release -r win-x64 --self-contained
