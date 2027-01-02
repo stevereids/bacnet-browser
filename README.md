@@ -3,15 +3,35 @@
 # BACnet Browser
 
 A rewrite of the original C++ Builder tool in C# on .NET 10, with Avalonia for the user interface.
-It is meant to run on Windows, macOS and Linux from the same code.
+It runs on Windows, macOS and Linux from the same code.
 
 <img src="src/Screenshot 2026-12-30 141718.png" width="1024" alt="">
 
 ## Download
 
-Ready-to-run Windows builds are on the [Releases](https://github.com/stevereids/bacnet-browser/releases)
-page. `BacnetBrowser.exe` needs nothing else installed. It is not code-signed, so Windows may show a
-SmartScreen warning the first time.
+Ready-to-run downloads are on the [Releases](https://github.com/stevereids/bacnet-browser/releases)
+page. They need nothing else installed.
+
+| System | File |
+|---|---|
+| Windows | `BacnetBrowser.exe` |
+| Mac with Apple silicon (M1 or later) | `BacnetBrowser-macos-arm64.zip` |
+| Mac with an Intel processor | `BacnetBrowser-macos-x64.zip` |
+| Linux PC | `BacnetBrowser-linux-x64.tar.gz` |
+| Linux on 64-bit ARM, such as Raspberry Pi OS 64-bit | `BacnetBrowser-linux-arm64.tar.gz` |
+
+None of them are signed by a registered developer, so the system may object the first time:
+
+- **Windows:** SmartScreen may show a warning. Select More info, then Run anyway.
+- **macOS 14 or later:** unzip the file and move BACnet Browser to Applications. Open it, and when macOS
+  refuses, go to System Settings > Privacy & Security and select Open Anyway. If it then asks about
+  finding devices on local networks, select Allow, or no BACnet devices will be found.
+- **Linux:** needs a desktop. Unpack the file and run the program inside:
+
+  ```
+  tar -xzf BacnetBrowser-linux-x64.tar.gz
+  ./BacnetBrowser/BacnetBrowser
+  ```
 
 ## Run it from source
 
@@ -31,7 +51,8 @@ To make a single Windows file that needs nothing installed:
 dotnet publish src/BacnetBrowser.App -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish/win-x64
 ```
 
-Use `osx-arm64` or `linux-x64` in place of `win-x64` for the other systems.
+For the other systems, `bash tools/package.sh linux-x64 1.0.0` makes the download in `dist`. Use
+`linux-arm64`, `osx-arm64` or `osx-x64` in the same way. The macOS ones have to be made on a Mac.
 
 ## Use it
 
@@ -85,6 +106,7 @@ network as a node, and shows devices on the hub and behind any routers connected
 - The site's BACnet/SC administrator issues the certificate. To try it with
   [bacnet-sim](https://github.com/stevereids/bacnet-sim), `--sc-make-node browser` creates one.
 - TLS 1.3 is required by the standard. Windows provides it from Windows 11 and Windows Server 2022.
+  It works on the supported macOS and Linux versions.
 - If the primary hub is lost, the failover hub is used, and the primary is tried again every minute.
 - The hub's certificate must come from a CA in the CA certificate file and be in date. Its name is not
   compared with the address, and revocation lists are not checked.
@@ -196,8 +218,9 @@ your own file lists for that vendor are also tried when an object is read.
 
 ## Making a release
 
-Change `<Version>` in `Directory.Build.props` and push to `main`. GitHub Actions builds the app,
-checks that it opens on Windows, and publishes a release with that version number. Versions below
+Change `<Version>` in `Directory.Build.props` and push to `main`. GitHub Actions builds the app
+on Windows, macOS and Linux, and on each one checks that it opens and can join a BACnet/SC hub. It then
+publishes a release with that version number. Versions below
 1.0 are marked as pre-releases. Pushes that leave the version alone are built but not released.
 
 ## Changing the look
@@ -213,13 +236,14 @@ Font sizes, row spacing and table styling are together in `src/BacnetBrowser.App
 | `tools/BacnetBrowser.Cli` | The same engine from the command line. Run it with no arguments for help |
 
 `BacnetSession` works with any `IBacnetTransport`. `BrowserIpTransport` is BACnet/IP and `ScTransport`
-is BACnet/SC. The build joins a BACnet/SC hub on Windows to check it, using `tools/test-sc.ps1`.
+is BACnet/SC. The build joins a BACnet/SC hub on every system to check it, using `tools/test-sc.ps1`,
+and checks broadcasts on macOS and Linux with `tools/test-broadcast.py`.
 
 ## Licence
 
 BACnet Browser is released under the [MIT licence](LICENSE), copyright 2026 Steve Reid.
 
-`BacnetBrowser.exe` contains other open-source components, listed with their licences in
+The downloads contain other open-source components, listed with their licences in
 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). Each release includes that file; keep it with
 the program if you pass a copy on. The build fails if a bundled package has no notice, so adding a
 dependency means adding its licence there too.

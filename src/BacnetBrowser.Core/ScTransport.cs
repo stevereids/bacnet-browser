@@ -34,6 +34,12 @@ internal sealed class ScTransport : BacnetTransportBase
     private volatile Link? _link;
     private int _nextId = Random.Shared.Next(65536);
 
+    static ScTransport()
+    {
+        // .NET only offers TLS 1.3 on macOS if asked to, and only before the first secure connection.
+        if (OperatingSystem.IsMacOS()) AppContext.SetSwitch("System.Net.Security.UseNetworkFramework", true);
+    }
+
     public ScTransport(BrowserSettings settings)
     {
         _settings = settings;

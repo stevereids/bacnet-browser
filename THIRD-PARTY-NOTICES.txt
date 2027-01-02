@@ -1,7 +1,7 @@
 THIRD-PARTY NOTICES FOR BACNET BROWSER
 
 BACnet Browser is copyright (c) 2026 Steve Reid and released under the MIT License;
-see LICENSE. BacnetBrowser.exe also contains the components below, which remain
+see LICENSE. The program also contains the components below, which remain
 under their own licences. Keep this file with any copy of the program you pass on.
 
 Components:
