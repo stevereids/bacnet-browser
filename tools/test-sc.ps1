@@ -39,7 +39,7 @@ try {
     }
     else { Find 'PFX certificate' @('--sc-pass', $password) } # only Windows keeps the password
 
-    $refused = (& $cli --sc-hub wss://localhost:4443 --sc-ca "$certs/browser.crt" devices 2>&1 | Out-String)
+    $refused = (& $cli --sc-pass $password --sc-ca "$certs/browser.crt" devices 2>&1 | Out-String)
     if ($refused -notmatch 'not in the CA certificate file') { throw "A hub from an unknown CA was not refused.`n$refused" }
     'Hub from an unknown CA: refused'
 }
