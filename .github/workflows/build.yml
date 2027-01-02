@@ -95,6 +95,29 @@ jobs:
           "Window opened: $($app.MainWindowTitle)"
           Stop-Process -Id $app.Id
 
+      - name: TEMP screenshots
+        if: runner.os != 'Windows' && matrix.rid != 'linux-arm64'
+        shell: bash
+        run: |
+          set +e
+          shot() { echo "SHOT-$1-BEGIN"; base64 < "$2" | tr -d '\n' | fold -w 3000; echo; echo "SHOT-$1-END"; }
+          d=$(mktemp -d)
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get install -y -qq imagemagick xdotool >/dev/null
+            cfg=~/.config/BacnetBrowser; mkdir -p $cfg
+            export DISPLAY=:78; Xvfb :78 -screen 0 1100x800x24 >/dev/null 2>&1 & sleep 2; export DISPLAY=:78
+            tar -xzf dist/*.tar.gz -C $d; "$d/BacnetBrowser/BacnetBrowser" & p=$!; sleep 6; import -window root $d/1.png; kill $p
+            echo '{"Version":2,"AgreedAt":"2027-01-02T00:00:00"}' > $cfg/agreement.json
+            "$d/BacnetBrowser/BacnetBrowser" & p=$!; sleep 6; import -window root $d/2.png
+            xdotool key Tab; sleep 1; xdotool key Down; sleep 2; import -window root $d/3.png; kill $p
+            echo '{"SecureConnect":true,"ScHub":"wss://localhost:4999","ScCertificate":"'$PWD'/LICENSE","ScAuthority":"'$PWD'/LICENSE"}' > $cfg/settings.json
+            "$d/BacnetBrowser/BacnetBrowser" & p=$!; sleep 5; xdotool key ctrl+w; sleep 3; import -window root $d/4.png; kill $p
+            for i in 1 2 3 4; do convert $d/$i.png -colors 48 $d/s$i.png; shot $i $d/s$i.png; done
+          else
+            ditto -x -k dist/*.zip $d; open "$d/BACnet Browser.app"; sleep 10; screencapture -x $d/1.png; sips -Z 1100 $d/1.png -s format jpeg -s formatOptions 50 --out $d/1.jpg >/dev/null; shot 1 $d/1.jpg
+          fi
+          exit 0
+
       - name: Collect the files to release
         if: runner.os == 'Windows'
         shell: pwsh
