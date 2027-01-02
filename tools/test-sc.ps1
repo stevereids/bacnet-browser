@@ -49,3 +49,4 @@ finally {
     Remove-Item $settings -ErrorAction SilentlyContinue
     Pop-Location
 }
+exit 0 # the last command run was meant to fail
